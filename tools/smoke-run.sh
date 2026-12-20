@@ -55,7 +55,18 @@ while true; do
   failed=$(count -s failed -s cancelled)
   if [ "$failed" -gt 0 ]; then
     gwf -b local status
-    echo "smoke run: $failed target(s) failed; see gwf logs <target>" >&2
+    # Show what went wrong, so a CI log says it without a rerun. Targets
+    # cancelled because an upstream target failed have no logs.
+    for target in $(gwf -b local status -s failed -s cancelled | awk '{print $2}'); do
+      for stream in stdout stderr; do
+        log=.gwf/logs/$target.$stream
+        if [ -s "$log" ]; then
+          echo "--- $log (last 100 lines)" >&2
+          tail -n 100 "$log" >&2
+        fi
+      done
+    done
+    echo "smoke run: $failed target(s) failed" >&2
     exit 1
   fi
   if [ "$pending" -eq 0 ]; then break; fi
