@@ -1,0 +1,10 @@
+# Changes here will be overwritten by Copier; do not edit by hand.
+_commit: 5ac3a8d
+_src_path: gh:munch-group/munch-group-tool
+author_email: kaspermunch@birc.au.dk
+author_name: Kasper Munch
+copyright_year: '2025'
+description: gwf module that fits the TRAILS coalescent HMM with iTRAILS and decodes
+    gene-tree topologies along the genome
+package_name: itrails
+project_name: itrails

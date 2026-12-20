@@ -25,8 +25,7 @@ jobs:
           python-version: '3.x'
       # - run: pip install -e .
 
-      # Quarto starts a Jupyter kernel to render workflow.py (percent format),
-      # even though its cells are `eval: false`
+      # Quarto may start a Jupyter kernel for the notebook chapters
       - name: Install Jupyter
         run: pip install jupyter
 

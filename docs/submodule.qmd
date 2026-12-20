@@ -17,10 +17,10 @@ and [large workflows](https://gwf.app/guide/patterns/#large-workflows).
 From the root of the parent project:
 
 ```{.bash filename="Terminal"}
-git submodule add git@github.com:munch-group/itrails.git itrails
-git submodule init itrails
-git submodule update itrails
-git add .gitmodules itrails
+git submodule add https://github.com/munch-group/itrails.git modules/itrails
+git submodule init modules/itrails
+git submodule update modules/itrails
+git add .gitmodules modules/itrails
 git commit -m 'Added itrails as submodule'
 ```
 
@@ -28,7 +28,7 @@ Then check out a branch inside the submodule. A fresh submodule is in detached H
 state, and work committed there is easy to lose:
 
 ```{.bash filename="Terminal"}
-cd itrails
+cd modules/itrails
 git checkout main
 ```
 
@@ -45,9 +45,96 @@ git config push.recurseSubmodules check
 
 :::
 
-## Call the factory
+## List it in the parent's analyses.yml
 
-The parent imports `itrails_workflow` and hands it its own `Workflow` object:
+The parent project uses the same `workflow.py` and `_gwfmodule.py` as this
+repository (copy them from it, or from any module made from the
+[munch-group-tool](https://github.com/munch-group/munch-group-tool) template),
+plus `.gwfconf.json`, which turns on gwf's spec hashes. Its `analyses.yml`
+lists each module it uses under `modules`, with `path` pointing at the
+submodule:
+
+```yaml
+account: my-project
+
+modules:
+  itrails:
+    path: modules/itrails
+    output_dir: steps/itrails
+    window_size: 2000000
+    analyses:
+      - name: primates
+        maf: data/alignment.maf
+        config: config/itrails_config.yaml
+        species: [hg38, panTro5, gorGor5, ponAbe2]
+```
+
+The section has exactly the keys of this repository's own `analyses.yml` (see
+[Configuration](configuration.qmd)), and its paths are relative to the parent
+project's folder, not to the submodule. The key (`itrails`) prefixes the target
+names, so the same module can be listed twice under different keys, e.g. with
+different settings.
+
+The parent's Python environment defines the workflow, so it needs gwf and PyYAML.
+iTRAILS itself still runs in the submodule's own pixi `tool` environment, which
+the targets call with `pixi run --frozen --manifest-path modules/itrails/pixi.toml
+-e tool`. Install it before submitting jobs, so they do not all install it at once:
+
+```{.bash filename="Terminal"}
+python _gwfmodule.py install-envs
+```
+
+A section can set `run_prefix` to run the commands some other way, e.g. `""` to
+use whatever iTRAILS is on `PATH`; results then no longer follow from the lock
+file.
+
+## Wiring up downstream targets
+
+Another module's configuration can refer to this module's outputs by step,
+analysis and output name instead of by path, and gwf then works out the
+dependency:
+
+```yaml
+modules:
+  itrails:
+    path: modules/itrails
+    analyses: [...]
+  summary:
+    path: modules/ils-summary
+    analyses:
+      - name: primates
+        viterbi: "@itrails:concat_viterbi/primates:csv"
+```
+
+`@module:step/analysis:output` gives one path; `@module:step:output` gives the
+named output of every target of the step as a list, and `@module:step` all their
+outputs. Modules are built in the order they are listed, so a module can only
+refer to modules above it.
+
+The steps are `optimize`, `viterbi` and `posterior`; `vcf2maf` when the analysis
+starts from VCFs; and `split`, `concat_viterbi` and `concat_posterior` for windowed
+analyses. Each target's outputs are documented in [Output files](outputs.qmd) —
+`best_model`, `viterbi`, `posterior`, `hidden_states`, `maf`, `windows`, `manifest`,
+`blocks` and `csv`. Per-window targets carry the window label in their name
+(`itrails_viterbi_primates_w0003`), so refer to the concatenated files instead.
+
+Feeding a parent-generated alignment *into* the component works the same way, with
+one caveat: a windowed analysis reading a `maf` needs that file to exist when the
+workflow is defined, so run the target that produces it first. VCF analyses have no
+such constraint — see [Windowed analyses](windowing.qmd).
+
+## Uncommitted changes
+
+Defining the workflow fails if the parent project or the submodule has
+uncommitted changes (set `GWF_ALLOW_DIRTY=1` to go on anyway). Each module writes
+`config.yml` and `provenance.json` to its output folder, recording both commits,
+any uncommitted changes and the hash of the lock file. See
+[Reproducibility](reproducibility.qmd).
+
+## Earlier interface
+
+Parent projects written for earlier versions import the factory and call it with
+their own `Workflow`; this still works:
 
 ```python
 import os, sys
@@ -60,104 +147,19 @@ from itrails_workflow import itrails_workflow
 
 gwf, itrails_targets = itrails_workflow(
     gwf=gwf,
-    analyses=[
-        dict(name='primates',
-             maf='data/alignment.maf',
-             config='config/itrails_config.yaml',
-             window_size=2_000_000),
-    ],
+    analyses=[dict(name='primates', maf='data/alignment.maf',
+                   config='config/itrails_config.yaml', window_size=2_000_000)],
     output_dir='steps/itrails',
+    optimize_options={'cores': 64},
 )
-```
-
-::: { .callout-note }
-
-## Why the odd import
-
-The factory lives in `itrails_workflow.py` rather than `workflow.py`, and is imported
-by inserting the submodule directory on `sys.path`. Both choices avoid name
-collisions: the parent has its own `workflow.py`, and the *installed Python package*
-is also called `itrails`, so importing this repository as a package would shadow the
-tool it wraps.
-
-:::
-
-Paths in the analysis dictionaries are resolved relative to where `gwf run` is
-invoked — the parent project root — not relative to the submodule.
-
-## Arguments
-
-| Argument | Meaning |
-|:---|:---|
-| `gwf` | the parent's `Workflow`; a new one is created if omitted |
-| `analyses` | list of analysis dictionaries, the same keys as in `analyses.yml` |
-| `output_dir` | root for all output, default `steps/itrails` |
-| `account` | Slurm account added to every target |
-| `window_size`, `fit` | defaults for all analyses, overridable per analysis |
-| `run_prefix` | command prefix that puts the iTRAILS executables on `PATH` |
-| `*_options` | per-step resource dictionaries applied to every analysis |
-
-`run_prefix` defaults to running each command inside the submodule's own pixi
-environment, resolved from the module's own location so that it works no matter which
-directory the parent is run from. A parent that already provides iTRAILS can pass its
-own activation prefix, or `run_prefix=''` to use whatever is on `PATH`.
-
-## Wiring up downstream targets
-
-The factory returns `(gwf, targets)`, where `targets` maps step names to the created
-targets, so the parent can depend on iTRAILS output by name instead of by hard-coded
-path:
-
-```python
 viterbi_csv = itrails_targets['concat_viterbi'][0].outputs['csv']
-best_model = itrails_targets['optimize'][0].outputs['best_model']
-
-gwf.target('summarize',
-           inputs=[viterbi_csv],
-           outputs=['steps/summary/ils_fractions.tsv']) << f"""
-python scripts/summarize_ils.py {viterbi_csv} steps/summary/ils_fractions.tsv
-"""
 ```
 
-The keys are `optimize`, `viterbi` and `posterior`; `vcf2maf` when the analysis
-starts from VCFs; and `split`, `concat_viterbi` and `concat_posterior` for windowed
-analyses. Each target's `outputs` dictionary is documented in
-[Output files](outputs.qmd) — `best_model`, `viterbi`, `posterior`, `hidden_states`,
-`maf`, `windows`, `manifest`, `blocks` and `csv`.
-
-Feeding a parent-generated alignment *into* the component works the same way, with
-one caveat: a windowed analysis reading a `maf` needs that file to exist when the
-workflow is defined, so run the target that produces it first. VCF analyses have no
-such constraint — see [Windowed analyses](windowing.qmd).
-
-## Several components in one workflow
-
-Components combine by passing the same `gwf` object to each factory, which is how
-this repository is meant to sit alongside sibling components such as `rfmix`:
-
-```python
-import os, sys
-from gwf import Workflow
-
-def target_output_files(targets, key):
-    return [out for target in targets[key] for out in target.outputs]
-
-gwf = Workflow(defaults={'account': 'my-project'})
-
-for component in ['itrails', 'rfmix']:
-    sys.path.insert(0, os.path.join(os.path.dirname(__file__), component))
-
-from itrails_workflow import itrails_workflow
-from workflow import rfmix_workflow
-
-gwf, itrails_targets = itrails_workflow(gwf=gwf, analyses=[...],
-                                        output_dir='steps/itrails')
-gwf, rfmix_targets = rfmix_workflow(gwf, analyzes=[...],
-                                    output_dir='steps/rfmix')
-```
-
-Since every target ends up in one graph, GWF works out the dependencies across
-components from the files they declare, and `gwf status` shows the whole pipeline.
+`*_options` arguments, and `*_options` keys in an analysis, become `resources`
+for that step, and `account` is added to every step's options. Target names and
+output paths are as before. Paths are relative to the `Workflow`'s working
+directory (the folder of the parent's `workflow.py`). The checks for uncommitted
+changes and the provenance records apply here too.
 
 ## Keeping the submodule current
 
@@ -174,7 +176,7 @@ commit, `--merge` merges into the current branch, and `--rebase` rebases onto it
 Changes made inside the submodule are published from within it:
 
 ```{.bash filename="Terminal"}
-cd itrails
+cd modules/itrails
 git add -u && git commit -m 'Adjusted resources'
 git push
 ```

@@ -13,7 +13,7 @@ time 25 years):
 Extant population sizes do not affect the data (a single lineage per
 species cannot coalesce before the splits) but are set to plausible
 values anyway. The mutation rate matches the fixed `mu` in
-config/example_config.yaml rather than the literature human rate, since
+config/example.yaml rather than the literature human rate, since
 all iTRAILS estimates are scaled relative to that fixed value.
 
 Regenerate with:  pixi run simulate-example

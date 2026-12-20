@@ -15,61 +15,59 @@ The repository works both **standalone** and as a **git submodule** component of
 
 ## Standalone use
 
-The repo ships a 1 Mb simulated great-ape-like alignment (`data/simulated_alignment.maf`, made with msprime by `scripts/simulate_data.py`; regenerate with `pixi run simulate-example`), and `analyses.yml` points at it out of the box. To use the real great-ape alignment instead (183 MB, hg38/panTro5/gorGor5/ponAbe2), download it with `pixi run download-example` and set `maf: data/example_alignment.maf` in `analyses.yml`.
+The repo ships a 10 Mb simulated great-ape-like alignment (`data/simulated_alignment.maf`, made with msprime by `scripts/simulate_data.py`), and `analyses.yml` points at it out of the box. To use the real great-ape alignment instead (183 MB, hg38/panTro5/gorGor5/ponAbe2), download it with `pixi run download-example` and enable the `example_fit` analysis in `analyses.yml`.
 
-Edit `analyses.yml` (analyses, output dir, Slurm account) and the per-analysis
-optimization config (see `config/example_config.yaml`), then:
+Edit `analyses.yml` (analyses, Slurm account) and the per-analysis optimization config (see `config/example.yaml`), commit, then:
 
 ```bash
+pixi install --all        # once: the environments pinned by pixi.lock
 pixi run gwf run          # on a Slurm cluster: gwf config set backend slurm
 pixi run gwf status
 ```
 
-To test locally, start a worker pool in a second terminal with `pixi run gwf -b local workers` and use `gwf -b local run`.
+Any `gwf` command refuses to define the workflow while the repository has uncommitted changes, so that every result can be traced to a commit; set `GWF_ALLOW_DIRTY=1` while trying things out. To test locally, start a worker pool in a second terminal with `pixi run gwf -b local workers` and use `gwf -b local run`.
 
-Outputs land in `steps/itrails/{name}/`, one subfolder per step (`split/`, `optimize/`, `viterbi/`, `posterior/`, `concat/`), and `notebooks/example.ipynb` (executed as the last workflow step) gives a first look at them.
+Outputs land in `steps/itrails/{name}/`, one subfolder per step (`alignment/`, `split/`, `optimize/`, `viterbi/`, `posterior/`, `concat/`). `steps/itrails/config.yml` and `provenance.json` record the configuration used, the commit and the hash of `pixi.lock`. Once results exist, `pixi run docs` executes `notebooks/example.ipynb`, which gives a first look at them.
+
+Checks:
+
+```bash
+pixi run test             # unit tests: configuration and targets (nothing runs)
+pixi run smoke            # every step on a 40 kb alignment, local backend (minutes)
+```
 
 ## Use as a submodule
 
-Add this repository to the parent project:
+This repository is a gwf analysis module made from the [munch-group-tool](https://github.com/munch-group/munch-group-tool) template. Add it to the parent project:
 
 ```bash
-git submodule add git@github.com:munch-group/itrails.git itrails
+git submodule add https://github.com/munch-group/itrails.git modules/itrails
 ```
 
-In the parent `workflow.py`, import the factory and graft the targets onto the parent's own `gwf` object:
+The parent uses the same `workflow.py`, `_gwfmodule.py` and `.gwfconf.json` as this repository, and lists the module in its `analyses.yml` with the same keys as here:
 
-```python
-import os, sys
-from gwf import Workflow
+```yaml
+account: my-project
 
-gwf = Workflow(defaults={'account': 'my-project'})
-
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'itrails'))
-from itrails_workflow import itrails_workflow
-
-gwf, itrails_targets = itrails_workflow(
-    gwf=gwf,
-    analyses=[
-        dict(name='primates',
-             maf='data/alignment.maf',
-             config='config/itrails_config.yaml'),
-    ],
-    output_dir='steps/itrails',
-)
-
-# downstream parent targets can depend on e.g.:
-#   itrails_targets['viterbi'][0].outputs['viterbi']
-#   itrails_targets['optimize'][0].outputs['best_model']
+modules:
+  itrails:                      # prefixes the target names
+    path: modules/itrails
+    output_dir: steps/itrails
+    resources:
+      optimize: {cores: 64, memory: 128g, walltime: "48:00:00"}
+    analyses:
+      - name: primates
+        maf: data/alignment.maf
+        config: config/itrails_config.yaml
 ```
 
-Paths are resolved relative to where `gwf run` is invoked (the parent project root). Resource options can be overridden globally (`optimize_options={'cores': 64, 'memory': '128g'}`) or per analysis (an `optimize_options` key in the analysis dict); the same goes for `viterbi_options` and `posterior_options`.
+Paths are relative to the parent project. Each target runs its command inside the submodule's pixi `tool` environment (`pixi run --frozen -e tool ...` with the submodule's manifest), which works on both the local and slurm backends; install it with `python _gwfmodule.py install-envs` before submitting jobs. Another module can use the results by reference, e.g. `"@itrails:concat_viterbi/primates:csv"`.
 
-By default each target runs its command inside this repo's pixi `itrails-tool` environment (`pixi run -e itrails-tool ...` with the submodule's manifest), which works on both the local and slurm backends. Pass `run_prefix=...` to use another environment instead.
+Parent projects written for earlier versions can still call `itrails_workflow(gwf=gwf, analyses=[...], output_dir=..., optimize_options=...)` from their own `workflow.py`; target names and output paths are unchanged. See [docs/submodule.qmd](docs/submodule.qmd).
 
 ## Windowed analyses
 
-For a genome-scale alignment, set `window_size` (per analysis in `analyses.yml`, or as an argument to `itrails_workflow()`), e.g.:
+For a genome-scale alignment, set `window_size` (per analysis, or for all analyses of the module), e.g.:
 
 ```yaml
 analyses:
@@ -90,7 +88,7 @@ Notes:
 - Windows are binned by the start coordinate of the `reference` species' line in each block (first line of the block if `reference` is unset). Blocks are never split, so window edges are approximate at block granularity.
 - Set `species` to the iTRAILS `species_list` so the splitter drops the same incomplete blocks the iTRAILS parser would skip; otherwise the block-index annotation in the concatenated CSVs assumes every block parses.
 - Window boundaries are derived from the MAF **when the workflow is defined** (the scan is cached by file size/mtime), so the MAF must already exist — if an upstream target produces it, run that part first.
-- `viterbi_options`/`posterior_options` (and `optimize_options` with `fit: window`) apply to *each* per-window job, so size them for a single window. The concatenated posterior CSV has one row per alignment position and can get very large for a whole genome.
+- `resources` for `viterbi`/`posterior` (and `optimize` with `fit: window`) apply to *each* per-window job, so size them for a single window. The concatenated posterior CSV has one row per alignment position and can get very large for a whole genome.
 
 ## Starting from phased VCFs instead of an alignment
 
@@ -106,7 +104,7 @@ analyses:
     window_size: 2000000
 ```
 
-An `alignment/` step (`itrails_vcf2maf_{name}`, running `scripts/vcf_to_maf.py`) reconstructs the **first haplotype** of each sample (`haplotype: 2` selects the second) by writing its phased variant alleles onto the reference sequence, and writes `alignment/{name}.maf` in 1 Mb blocks (`block_size`). Everything downstream — optimize, windowing, decode, concat — is unchanged.
+A `vcf2maf` step (`itrails_vcf2maf_{name}`, running `scripts/vcf_to_maf.py`) reconstructs the **first haplotype** of each sample (`haplotype: 2` selects the second) by writing its phased variant alleles onto the reference sequence, and writes `alignment/{name}.maf` in 1 Mb blocks (`block_size`). Everything downstream — optimize, windowing, decode, concat — is unchanged.
 
 **The `fasta` key is optional.** Without it, sequences are reconstructed from the VCF records alone — meant for all-sites *genome* VCFs, where every callable position has a record carrying its REF base. Any position without a record for a sample is written as `N`, and the `REF` pseudo-sample is assembled from the REF fields of the records. Contig names, lengths and order then come from the `##contig` header lines (lengths required). One caveat: banded gVCF non-variant blocks (`END=` records) only carry the base at their anchor position, so with such files the block interiors come out as `N` — the converter warns about this, and supplying `fasta` fills them from the reference.
 
@@ -123,60 +121,8 @@ Notes:
 - `claude-itrails-ref.md` — iTRAILS CLI, config format, model parameters, and output files
 - `claude-gwf-ref.md` / `gwf.md` — GWF API, CLI, and patterns
 
-## Initial set up
+## Reproducibility and template updates
 
-```bash
-pixi run init
-```
+`pixi.lock` is committed and jobs run with `pixi run --frozen`; every job script starts with the hashes of `pixi.lock` and of the scripts it runs, and gwf's spec hashes are on (`.gwfconf.json`), so a changed script or environment reruns exactly the affected targets, while moving or cloning the project reruns nothing. See [docs/reproducibility.qmd](docs/reproducibility.qmd).
 
-## Incorporate updates to upstream fork
-
-If you forked `itrails` rather than using it as template, you can incorporate changes/fixes made to `itrails`.
-
-Add upstream if not already added
-
-```bash
-git remote add upstream https://github.com/munch-group/itrails.git
-```
-
-Fetch upstream changes
-
-```bash
-git fetch upstream
-```
-
-Either rebase your changes on top of upstream (cleaner history)
-
-```bash
-git rebase upstream/main
-```
-
-Or, merge upstream into your fork (preserves history)
-
-```bash
-git merge upstream/main
-```
-
-If you want to see what's changed upstream before applying:
-
-```bash
-git log HEAD..upstream/main
-```
-
-See the actual diff
-
-```bash
-git diff HEAD...upstream/main
-```
-
-Then push your updated fork:
-
-```bash
-git push origin main
-```
-
-If you rebased and need to force push
-
-```bash
-git push origin main --force-with-lease
-```
+`workflow.py`, `_gwfmodule.py`, `tools/smoke-run.sh` and the CI workflows come from the munch-group-tool template (`.copier-answers.yml` records the version). Change them there; a weekly workflow opens a pull request here when the template has a new release, or update by hand with `pixi exec copier update`.

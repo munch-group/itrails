@@ -42,15 +42,13 @@ book:
     - part: "Integration"
       chapters:
       - docs/submodule.qmd
+      - docs/reproducibility.qmd
     - part: "Repository"
       chapters:
       - docs/website.qmd
     - part: "Notebooks"
       chapters:
       - notebooks/example.ipynb
-    - part: "Workflows"
-      chapters:
-      - workflow.py
     # - part: "Reports"
     #   chapters: 
     #   - reports/example.qmd

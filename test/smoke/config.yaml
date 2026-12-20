@@ -1,0 +1,25 @@
+# iTRAILS config for the smoke run (test/smoke/analyses.yml): one parameter,
+# one time interval per ancestor and one optimizer iteration on a 40 kb
+# simulated alignment, to check quickly that every step runs. Not a
+# meaningful fit: see config/example.yaml for that.
+
+fixed_parameters:
+  mu: 1.2e-8
+  N_ABC: 67000
+  t_1: 220000
+  t_2: 120000
+  r: 1e-9
+  N_AB: 86000
+
+optimized_parameters:   # [starting, min, max]
+  t_upper: [660000, 66000, 6600000]
+
+settings:
+  input_maf:            # given on the command line by the workflow
+  output_prefix:
+  n_cpu: 1
+  method: "Nelder-Mead"
+  species_list: ["hg38", "panTro5", "gorGor5", "ponAbe2"]
+  n_int_AB: 1
+  n_int_ABC: 1
+  n_iter: 1

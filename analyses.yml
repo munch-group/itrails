@@ -1,98 +1,73 @@
-# Analyses run by the standalone workflow (`gwf run` in this directory).
-# When this repository is used as a submodule, the parent workflow passes
-# the same information to itrails_workflow() directly and this file is unused.
+# Analyses run by the standalone workflow (`gwf run` in this folder).
+#
+# A parent project lists this module in its own analyses.yml in the same way,
+# with `path` pointing at the submodule (e.g. modules/itrails). Paths are
+# relative to the folder holding this file. Every key is described in
+# docs/configuration.qmd and in SCHEMA in itrails_workflow.py.
 
-# Slurm account for all targets (leave empty when running locally)
+# Slurm account for every target (leave empty to run locally)
 account:
 
-# each analysis writes its files to {output_dir}/{name}/, with one
-# subfolder per step: split/, optimize/, viterbi/, posterior/, concat/
-output_dir: steps/itrails
+modules:
+  # The key ("itrails") prefixes every target name: itrails_optimize_<name>, ...
+  itrails:
+    path: .
+    # each analysis writes to {output_dir}/{name}/, with one subfolder per
+    # step: alignment/, split/, optimize/, viterbi/, posterior/, concat/
+    output_dir: steps/itrails
 
-analyses:
-  - name: window_fits
-    # 1 Mb simulated great-ape-like alignment shipped with the repo
-    # (regenerate: pixi run simulate-example). For the real 183 MB great-ape
-    # alignment, run `pixi run download-example` and use
-    # data/example_alignment.maf instead.
-    maf: data/simulated_alignment.maf
-    config: config/example.yaml
-    # windowed mode: the model is fitted once on the full alignment
-    # (fit: genome, the default), each 500 kb window is decoded as its own
-    # job, and the results are concatenated into concat/example.viterbi.csv
-    # / .posterior.csv. The MAF must exist when the workflow is defined.
-    window_size: 2_000_000
+    # --- the module's own configuration ---
+    # defaults for every analysis, overridable per analysis:
+    # window_size: 2_000_000
     # fit: genome
-    fit: window    # instead fit a separate model per window (heavy)
-    species: [hg38, panTro5, gorGor5, ponAbe2]  # drop blocks missing these
-    # other optional per-analysis extras:
-    # reference: hg38                  # species to polarize decode coordinates
-    #                                  # (and to define windows; default: the
-    #                                  # first species line of each MAF block)
-    # optimize_options: {cores: 64, memory: 128g, walltime: 48:00:00}
+    # resources: {optimize: {cores: 64, memory: 128g, walltime: "48:00:00"}}
 
-  - name: global_fit
-    # 1 Mb simulated great-ape-like alignment shipped with the repo
-    # (regenerate: pixi run simulate-example). For the real 183 MB great-ape
-    # alignment, run `pixi run download-example` and use
-    # data/example_alignment.maf instead.
-    maf: data/simulated_alignment.maf
-    config: config/example.yaml
-    # windowed mode: the model is fitted once on the full alignment
-    # (fit: genome, the default), each 500 kb window is decoded as its own
-    # job, and the results are concatenated into concat/example.viterbi.csv
-    # / .posterior.csv. The MAF must exist when the workflow is defined.
-    fit: genome
-    # fit: window    # instead fit a separate model per window (heavy)˜
-    species: [hg38, panTro5, gorGor5, ponAbe2]  # drop blocks missing these
-    # other optional per-analysis extras:
-    # reference: hg38                  # species to polarize decode coordinates
-    #                                  # (and to define windows; default: the
-    #                                  # first species line of each MAF block)
-    # optimize_options: {cores: 64, memory: 128g, walltime: 48:00:00}
+    analyses:
+      - name: window_fits
+        # 10 Mb simulated great-ape-like alignment shipped with the repo
+        # (regenerate: pixi run simulate-example). For the real 183 MB
+        # great-ape alignment, run `pixi run download-example` and use
+        # data/example_alignment.maf instead.
+        maf: data/simulated_alignment.maf
+        config: config/example.yaml
+        # windowed mode: the alignment is split into 2 Mb windows, each
+        # decoded as its own job, and the results are concatenated into
+        # concat/window_fits.viterbi.csv / .posterior.csv. The MAF must exist
+        # when the workflow is defined.
+        window_size: 2_000_000
+        fit: window      # a separate model per window (heavy); default: genome
+        species: [hg38, panTro5, gorGor5, ponAbe2]  # drop blocks missing these
+        # reference: hg38   # species that polarizes decode coordinates (and
+        #                   # defines windows; default: the first species line
+        #                   # of each MAF block)
+        # resources: {optimize: {cores: 64, memory: 128g, walltime: "48:00:00"}}
 
-  - name: example_fit
-    # 1 Mb simulated great-ape-like alignment shipped with the repo
-    # (regenerate: pixi run simulate-example). For the real 183 MB great-ape
-    # alignment, run `pixi run download-example` and use
-    # data/example_alignment.maf instead.
-    maf: data/example_alignment.maf
-    config: config/example.yaml
-    # windowed mode: the model is fitted once on the full alignment
-    # (fit: genome, the default), each 500 kb window is decoded as its own
-    # job, and the results are concatenated into concat/example.viterbi.csv
-    # / .posterior.csv. The MAF must exist when the workflow is defined.
-    fit: genome
-    # fit: window    # instead fit a separate model per window (heavy)
-    species: [hg38, panTro5, gorGor5, ponAbe2]  # drop blocks missing these
-    # other optional per-analysis extras:
-    # reference: hg38                  # species to polarize decode coordinates
-    #                                  # (and to define windows; default: the
-    #                                  # first species line of each MAF block)
-    # optimize_options: {cores: 64, memory: 128g, walltime: 48:00:00}
+      - name: global_fit
+        maf: data/simulated_alignment.maf
+        config: config/example.yaml
+        species: [hg38, panTro5, gorGor5, ponAbe2]
 
+      # The real great-ape alignment. Run `pixi run download-example` first:
+      # gwf refuses to define a workflow whose input files are missing.
+      # - name: example_fit
+      #   maf: data/example_alignment.maf
+      #   config: config/example.yaml
+      #   species: [hg38, panTro5, gorGor5, ponAbe2]
 
-
-
-
-  # # Instead of a MAF, an analysis can start from phased (g)VCFs called
-  # # against a shared reference (e.g. baboon samples mapped to macaque);
-  # # an alignment/ step builds the MAF from the first haplotype of each
-  # # sample. See the README ("Starting from phased VCFs").
-  # - name: baboons
-  #   vcf: [data/papio.g.vcf.gz]      # one or more phased (g)VCFs
-  #   fasta: data/rheMac10.fa         # reference the VCFs were called against;
-  #                                   # optional for all-sites genome VCFs --
-  #                                   # without it, uncalled positions become N
-  #                                   # and contig lengths come from the
-  #                                   # ##contig header lines
-  #   samples: [s1, s2, s3, REF]      # A, B, C, outgroup; REF = the reference
-  #   config: config/baboons.yaml   # species_list must be the samples
-  #   window_size: 2000000            # needs {fasta}.fai (samtools faidx)
-  #                                   # when fasta is given
-  #   # block_size: 1000000           # MAF block length in reference bases
-  #   # regions: [chr1, chr2]         # default: all contigs
-  #   # haplotype: 1                  # 1-based haplotype to extract
-  #   # mask_uncovered: true          # false for plain (non-g)VCFs (needs fasta)
-
-
+      # Instead of a MAF, an analysis can start from phased (g)VCFs called
+      # against a shared reference (e.g. baboon samples mapped to macaque);
+      # a vcf2maf step builds the MAF from the first haplotype of each
+      # sample. See the README ("Starting from phased VCFs").
+      # - name: baboons
+      #   vcf: [data/papio.g.vcf.gz]      # one or more phased (g)VCFs
+      #   fasta: data/rheMac10.fa         # reference the VCFs were called
+      #                                   # against; optional for all-sites
+      #                                   # genome VCFs (uncalled positions
+      #                                   # become N)
+      #   samples: [s1, s2, s3, REF]      # A, B, C, outgroup; REF = reference
+      #   config: config/baboons.yaml     # species_list must be the samples
+      #   window_size: 2000000            # needs {fasta}.fai (samtools faidx)
+      #   # block_size: 1000000           # MAF block length in reference bases
+      #   # regions: [chr1, chr2]         # default: all contigs
+      #   # haplotype: 1                  # 1-based haplotype to extract
+      #   # mask_uncovered: true          # false for plain VCFs (needs fasta)

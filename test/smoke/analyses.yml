@@ -1,0 +1,19 @@
+# Configuration for the smoke run (`pixi run smoke`, also run by CI): every
+# step of a windowed analysis on a 40 kb simulated alignment, with a model
+# that fits in a few minutes. Paths are relative to the module folder, as in
+# analyses.yml. See it with: GWF_ANALYSES=test/smoke/analyses.yml gwf status
+
+modules:
+  itrails:
+    path: .
+    output_dir: steps/smoke
+    resources:
+      optimize: {cores: 1}
+      viterbi: {cores: 1}
+      posterior: {cores: 1}
+    analyses:
+      - name: small
+        maf: test/smoke/small.maf    # 2 blocks of 20 kb (scripts/simulate_data.py)
+        config: test/smoke/config.yaml
+        window_size: 20000
+        species: [hg38, panTro5, gorGor5, ponAbe2]

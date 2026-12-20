@@ -167,5 +167,5 @@ vit['length'] = vit['genome_end'] - vit['genome_start'] + 1
 vit.groupby('state')['length'].sum().sort_values(ascending=False)
 ```
 
-`notebooks/example.ipynb`, which the workflow executes as its last step, does exactly
+`notebooks/example.ipynb`, which `pixi run docs` executes once the results exist, does exactly
 this and plots the results; it is included in these pages under **Notebooks**.
