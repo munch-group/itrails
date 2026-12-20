@@ -15,7 +15,7 @@ gwf project that lists it in its own `analyses.yml`.
   `split_maf.py` and `vcf_to_maf.py` are also imported when the workflow is
   defined (window boundaries), in the parent project's Python, so their
   module level must import only the standard library.
-- `workflow.py`, `_gwfmodule.py`, `tools/smoke-run.sh`, `.gwfconf.json`,
+- `workflow.py`, `_gwfmodule.py`, `tools/`, `.gwfconf.json`,
   `.github/workflows/test.yml` and `template-update.yml`: owned by the
   template. Do not edit them here; changes belong in munch-group-tool and
   arrive with `copier update`.
@@ -45,8 +45,12 @@ gwf project that lists it in its own `analyses.yml`.
 
 ## Checks
 
-    pixi run test     # unit tests
-    pixi run smoke    # every step on test/smoke/, local backend (~15 min on one CPU)
+    pixi run test            # unit tests
+    pixi run smoke           # every step on test/smoke/, local backend (~15 min on one CPU)
+    pixi run release-check   # both, in a fresh clone; before tagging
+
+CI runs the unit tests and the smoke run (`smoke_in_ci: true`). Releases
+are tags (vX.Y.Z) that Kasper makes after `pixi run release-check` passes.
 
 Defining the workflow fails on uncommitted changes unless `GWF_ALLOW_DIRTY=1`
 is set (the pixi tasks set it). gwf also refuses to define a workflow whose

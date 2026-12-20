@@ -34,7 +34,14 @@ Checks:
 ```bash
 pixi run test             # unit tests: configuration and targets (nothing runs)
 pixi run smoke            # every step on a 40 kb alignment, local backend (minutes)
+pixi run release-check    # before tagging a release: both, in a fresh clone of the commit
 ```
+
+CI runs both on every push and pull request. To release a version, run
+`pixi run release-check` on `main` with everything committed and pushed,
+then tag the commit it names with a semantic version (`v1.2.0`), on GitHub
+(*Releases → Draft a new release*) or with `git tag -a v1.2.0 -m v1.2.0 &&
+git push origin v1.2.0`. Parent projects pin the submodule to these tags.
 
 ## Use as a submodule
 
@@ -125,4 +132,4 @@ Notes:
 
 `pixi.lock` is committed and jobs run with `pixi run --frozen`; every job script starts with the hashes of `pixi.lock` and of the scripts it runs, and gwf's spec hashes are on (`.gwfconf.json`), so a changed script or environment reruns exactly the affected targets, while moving or cloning the project reruns nothing. See [docs/reproducibility.qmd](docs/reproducibility.qmd).
 
-`workflow.py`, `_gwfmodule.py`, `tools/smoke-run.sh` and the CI workflows come from the munch-group-tool template (`.copier-answers.yml` records the version). Change them there; a weekly workflow opens a pull request here when the template has a new release, or update by hand with `pixi exec copier update`.
+`workflow.py`, `_gwfmodule.py`, `tools/` and the CI workflows come from the munch-group-tool template (`.copier-answers.yml` records the version). Change them there; a weekly workflow opens a pull request here when the template has a new release, or update by hand with `pixi exec copier update`.

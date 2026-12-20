@@ -8,3 +8,4 @@ description: gwf module that fits the TRAILS coalescent HMM with iTRAILS and dec
     gene-tree topologies along the genome
 package_name: itrails
 project_name: itrails
+smoke_in_ci: true
