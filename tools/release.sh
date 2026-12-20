@@ -98,6 +98,9 @@ fi
 read -r -p "Create release $tag? [y/N] " answer
 [ "$answer" = y ] || [ "$answer" = Y ] || die "cancelled"
 gh release create "$tag" --target "$sha" --title "$tag" --generate-notes "$flag"
-echo "Released $tag. In a parent project:"
-echo "  cd modules/$(basename "$repo") && git fetch --tags && git checkout $tag && cd ../.."
-echo "  git commit -am \"Use $(basename "$repo") $tag\""
+name=$(basename "$repo")
+echo "Released $tag (commit $(git rev-parse --short "$sha")). To use it in a parent project:"
+echo "  cd modules/$name && git fetch --tags && git checkout $tag && cd ../.."
+echo "  git commit -am \"Use $name $tag\""
+echo "Without access to GitHub there, fetch from this checkout instead and add the tag:"
+echo "  cd modules/$name && git fetch $(pwd) main && git tag $tag $(git rev-parse --short "$sha") && git checkout $tag && cd ../.."
