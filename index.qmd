@@ -56,13 +56,15 @@ and one decode of each kind.
 ## Repository layout
 
 ```txt
-analyses.yml            what to analyze (standalone runs)
+analyses.yml            what to analyze
 config/                 iTRAILS model configuration files
-workflow.py             standalone GWF entry point
-itrails_workflow.py     the workflow factory a parent project imports
+itrails_workflow.py     the module: SCHEMA (its configuration) and build()
+workflow.py             GWF entry point (from the munch-group-tool template)
+_gwfmodule.py           shared helpers (from the template)
 scripts/                vcf_to_maf.py, split_maf.py, concat_windows.py, simulate_data.py
-data/                   input alignments (a small simulated one is included)
-notebooks/              result notebooks, executed by the workflow
+data/                   input alignments (a simulated one is included)
+test/                   unit tests and the smoke-run data
+notebooks/              result notebooks, executed by `pixi run docs`
 steps/                  workflow output (not tracked by Git)
 docs/                   these pages
 ```

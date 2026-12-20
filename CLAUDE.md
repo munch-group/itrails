@@ -1,11 +1,82 @@
-# Project notes
+# itrails
 
-## GWF pipeline
+A gwf analysis module made from the munch-group-tool Copier template
+(`.copier-answers.yml` records the version). It runs standalone (`gwf run` in
+this folder, configured by `analyses.yml`) and as a git submodule of a parent
+gwf project that lists it in its own `analyses.yml`.
 
-This project uses [GWF](https://gwf.app/) to orchestrate analyses on Slurm and locally. The pipeline lives in `workflow.py`.
+## Files
 
-For a compact local reference to the GWF API, CLI, and common patterns used here, see [`claude-gwf-ref.md`](./claude-gwf-ref.md). Consult it before writing or modifying targets, templates, `gwf.map`/`collect` chains, or backend/executor configuration.
+- `itrails_workflow.py`: `SCHEMA` (the module's configuration) and
+  `build(gwf, config, *, prefix, output_dir, run_prefix)`, which adds the
+  targets and returns them as `{step: [targets]}`. Also `itrails_workflow()`,
+  the keyword interface of earlier versions, kept for existing parents.
+- `scripts/`: the programs targets run, in the pixi `tool` environment.
+  `split_maf.py` and `vcf_to_maf.py` are also imported when the workflow is
+  defined (window boundaries), in the parent project's Python, so their
+  module level must import only the standard library.
+- `workflow.py`, `_gwfmodule.py`, `tools/`, `.gwfconf.json`,
+  `.github/workflows/test.yml` and `template-update.yml`: owned by the
+  template. Do not edit them here; changes belong in munch-group-tool and
+  arrive with `copier update`.
+- `test/test_module.py`: unit tests; `test/smoke/`: the small alignment,
+  iTRAILS config and analyses.yml of the smoke run.
+- Docs: a Quarto book at the root (`_quarto.yml`, `index.qmd`, `docs/`). Keep
+  `docs/configuration.qmd` and `docs/outputs.qmd` in step with `SCHEMA` and
+  the targets.
+
+## Rules (they keep results reproducible)
+
+- `itrails_workflow.py` imports only the standard library, PyYAML and gwf: it
+  runs in the parent project's Python. Analysis software goes in
+  `[feature.tool.dependencies]` / `[feature.tool.pypi-dependencies]` in
+  pixi.toml and runs via `m.run` in specs.
+- No work at import time, no global state, no mutable default arguments.
+- Targets: `m.target_name(step, analysis[, window])`, outputs only under
+  `m.path(...)`, `working_dir=m.workdir` on every AnonymousTarget, and every
+  spec starts with `m.stamp(<scripts it runs>)`. Write to a temporary file and
+  `mv` it into place last. (Exception: itrails-optimize updates
+  best_model.yaml in place during the fit.) Do not stamp files an upstream
+  target may produce, such as the iTRAILS config: declare them as inputs.
+- No absolute paths in specs (gwf hashes spec text; moving the project must
+  not rerun anything). Use `m.script()`, `m.file()`, `m.path()`.
+- Every configuration key is in `SCHEMA` with a description.
+- After changing pixi.toml: `pixi install --all`, commit pixi.lock.
+
+## Checks
+
+    pixi run test            # unit tests
+    pixi run smoke           # every step on test/smoke/, local backend (~15 min on one CPU)
+    pixi run release-check   # both, in a fresh clone; before tagging
+
+CI runs the unit tests and the smoke run (`smoke_in_ci: true`). Releases
+are tags (vX.Y.Z) that Kasper makes with `pixi run release <major|minor|patch>`:
+tools/release.sh runs release-check, tags locally and prints a gh command
+(run outside the repository folder) that creates the GitHub release.
+
+Defining the workflow fails on uncommitted changes unless `GWF_ALLOW_DIRTY=1`
+is set (the pixi tasks set it). gwf also refuses to define a workflow whose
+input files are missing, which is why `example_fit` (downloaded data) is
+commented out in analyses.yml.
+
+## GWF
+
+For a compact local reference to the GWF API, CLI, and common patterns, see
+[`claude-gwf-ref.md`](./claude-gwf-ref.md). In gwf 2.1, the local backend
+ignores executors (hence `m.run`), `AnonymousTarget`'s default `working_dir`
+is "." (the folder gwf was started from), spec hashes are off unless
+`use_spec_hashes` is set (`.gwfconf.json` sets it), and the local backend's
+settings are `backend.local.port` / `backend.local.host`.
 
 ## iTRAILS
 
-The pipeline runs [iTRAILS](https://itrails.readthedocs.io/en/docs-stable/) (TRAILS coalescent HMM). For a local reference to its CLI, config format, model parameters, and exact output file names, see [`claude-itrails-ref.md`](./claude-itrails-ref.md). Consult it before touching the templates in `itrails_workflow.py`. iTRAILS runs in the isolated pixi environment `itrails-tool` (see `pixi.toml`); specs invoke it as `pixi run -e itrails-tool itrails-...`.
+The pipeline runs [iTRAILS](https://itrails.readthedocs.io/en/docs-stable/)
+(TRAILS coalescent HMM). For a local reference to its CLI, config format,
+model parameters, and exact output file names, see
+[`claude-itrails-ref.md`](./claude-itrails-ref.md). Consult it before
+touching the templates in `itrails_workflow.py`. iTRAILS runs in the isolated
+pixi environment `tool`; specs invoke it as
+`pixi run --frozen --manifest-path pixi.toml -e tool itrails-...`.
+Each likelihood evaluation takes minutes even on small data: `t_upper` (or
+`t_3` with `N_ABC`) must be optimized, and fewer intervals (`n_int_AB`,
+`n_int_ABC`) make it much faster.

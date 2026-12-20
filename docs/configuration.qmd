@@ -1,30 +1,46 @@
 # Configuration
 
-Two files control a standalone run: `analyses.yml` says *what* to analyze, and an
-iTRAILS configuration file says *how* to fit the model. When the repository is used
-as a submodule the parent workflow passes the same information as arguments and
-`analyses.yml` is unused — see [Use as a submodule](submodule.qmd).
+Two files control a run: `analyses.yml` says *what* to analyze, and an iTRAILS
+configuration file says *how* to fit the model. A parent project that uses this
+repository as a submodule lists it in its own `analyses.yml` in the same way —
+see [Use as a submodule](submodule.qmd).
 
 ## analyses.yml
 
 ```yaml
-# Slurm account for all targets (leave empty when running locally)
+# Slurm account for every target (leave empty when running locally)
 account:
 
-# each analysis writes to {output_dir}/{name}/, one subfolder per step
-output_dir: steps/itrails
+modules:
+  itrails:                       # prefixes every target name
+    path: .                      # the module's folder
+    output_dir: steps/itrails    # each analysis writes to {output_dir}/{name}/
 
-analyses:
-  - name: example
-    maf: data/simulated_alignment.maf
-    config: config/example_config.yaml
-    window_size: 500000
-    species: [hg38, panTro5, gorGor5, ponAbe2]
+    analyses:
+      - name: example
+        maf: data/simulated_alignment.maf
+        config: config/example.yaml
+        window_size: 500000
+        species: [hg38, panTro5, gorGor5, ponAbe2]
 ```
 
-The top level holds `account`, `output_dir` and the list of `analyses`. Every
-analysis is a mapping with the keys below; paths are resolved relative to the
-directory `gwf run` is invoked from.
+The top level holds `account`, optional `defaults` (gwf options for every
+target) and `modules`. Under `modules`, the section `itrails` holds `path`,
+`output_dir` and the module's own configuration: module-wide defaults and the
+list of `analyses`. Paths are relative to the folder holding `analyses.yml`.
+
+The configuration is checked against `SCHEMA` in `itrails_workflow.py` when the
+workflow is defined: a misspelled or unknown key is an error, not silently
+ignored. The configuration as used, with defaults filled in, is written to
+`{output_dir}/config.yml`.
+
+### Module-wide keys
+
+| Key | Default | Meaning |
+|:---|:---|:---|
+| `window_size` | none | default window size for every analysis |
+| `fit` | `genome` | default fit for windowed analyses |
+| `resources` | | gwf options per step for every analysis (below) |
 
 ### Input keys
 
@@ -45,31 +61,39 @@ directory `gwf run` is invoked from.
 
 | Key | Default | Meaning |
 |:---|:---|:---|
-| `window_size` | none | split into windows of this many reference bases |
-| `fit` | `genome` | fit one model for the whole alignment, or one per window |
+| `window_size` | the module-wide value | split into windows of this many reference bases; empty for none |
+| `fit` | the module-wide value | fit one model for the whole alignment, or one per window |
 | `species` | `samples` for VCF input | drop MAF blocks missing any of these species |
 | `reference` | first sequence of each block | species used to polarize decode coordinates and to define window bins |
+| `resources` | | gwf options per step for this analysis (below) |
 
 `reference` deserves a note: it is passed to iTRAILS as `--reference`, and in windowed
 mode it also selects the species whose coordinates define the window boundaries. With
 VCF input it must be one of the four samples.
 
-### Resource keys
+### Resources
 
-Every step accepts a dictionary of GWF options — `cores`, `memory`, `walltime`,
-`account`, and any other backend option:
+`resources` maps steps to dictionaries of gwf options — `cores`, `memory`,
+`walltime`, `account`, and any other backend option. It can be given for the
+whole module and for each analysis; the analysis's values win:
 
 ```yaml
-  - name: example
-    maf: data/alignment.maf
-    config: config/example_config.yaml
-    optimize_options: {cores: 64, memory: 128g, walltime: 48:00:00}
-    viterbi_options: {cores: 16, memory: 32g}
+modules:
+  itrails:
+    path: .
+    resources:
+      optimize: {cores: 64, memory: 128g, walltime: "48:00:00"}
+    analyses:
+      - name: example
+        maf: data/alignment.maf
+        config: config/example.yaml
+        resources:
+          viterbi: {cores: 16, memory: 32g}
 ```
 
-The available keys are `vcf2maf_options`, `split_options`, `optimize_options`,
-`viterbi_options`, `posterior_options` and `concat_options`. In a windowed analysis
-the decode options apply to *each* window job, so size them for a single window.
+The steps are `vcf2maf`, `split`, `optimize`, `viterbi`, `posterior` and `concat`.
+In a windowed analysis the decode options (and with `fit: window` the optimize
+options) apply to *each* window job, so size them for a single window.
 
 ::: { .callout-note }
 
@@ -81,7 +105,7 @@ own `n_cpu` setting at the number of CPUs in the Slurm allocation. Setting
 
 ## The iTRAILS configuration file
 
-This is the file iTRAILS itself reads. `config/example_config.yaml` is a working
+This is the file iTRAILS itself reads. `config/example.yaml` is a working
 starting point:
 
 ```yaml

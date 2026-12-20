@@ -136,9 +136,8 @@ _book/
 # apple double files
 ._*
 
-# Pixi
+# Pixi environments (pixi.lock is committed: it pins the environments)
 .pixi/
-pixi.lock
 
 .claude-uuid
 
@@ -147,9 +146,12 @@ pixi.lock
 
 **/*.quarto_ipynb
 
-# workflow outputs
+# workflow outputs and gwf state. The provenance records written to
+# steps/<module>/ must stay ignored too, or every definition of the
+# workflow would make the repository dirty.
 steps/
 results/
+*.out
 
 # downloaded example data
 data/example_alignment.maf
@@ -159,3 +161,8 @@ notebooks/.*.sentinel
 
 .gwf/
 _freeze/
+
+.claude/settings.local.json
+
+# Commits brought in by `walls fetch` (see its --help)
+walls-fetch.bundle

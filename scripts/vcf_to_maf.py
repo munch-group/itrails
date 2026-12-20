@@ -60,7 +60,13 @@ import re
 import sys
 from pathlib import Path
 
-import numpy as np
+try:
+    import numpy as np
+except ImportError:
+    # itrails_workflow.py imports vcf_contigs() when the workflow is defined,
+    # in the parent project's Python, which need not have numpy; only the
+    # conversion itself, run in the tool environment, needs it.
+    np = None
 
 GT_SPLIT = re.compile(r'[|/]')
 CONTIG_RE = re.compile(r'##contig=<(.*)>')
