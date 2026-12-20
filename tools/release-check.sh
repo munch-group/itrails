@@ -25,8 +25,11 @@ git clone -q . "$tmp/repo"
 if [ -d downloads ]; then cp -r downloads "$tmp/repo/"; fi
 
 cd "$tmp/repo"
-# Unset what the calling pixi task set, so the clone uses its own environments.
-unset PIXI_PROJECT_ROOT PIXI_PROJECT_MANIFEST PIXI_ENVIRONMENT_NAME CONDA_PREFIX
+# Unset what the calling pixi task set (PIXI_PROJECT_*, PIXI_WORKSPACE_*,
+# CONDA_*), so the clone uses its own workspace and environments.
+for var in $(compgen -e | grep -E '^(PIXI|CONDA)_' | grep -vE '^PIXI_(HOME|CACHE_DIR)$' || true); do
+  unset "$var"
+done
 pixi install --locked --all   # fails if pixi.lock is out of date with pixi.toml
 pixi run test
 pixi run smoke
