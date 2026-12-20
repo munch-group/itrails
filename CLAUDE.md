@@ -50,7 +50,8 @@ gwf project that lists it in its own `analyses.yml`.
     pixi run release-check   # both, in a fresh clone; before tagging
 
 CI runs the unit tests and the smoke run (`smoke_in_ci: true`). Releases
-are tags (vX.Y.Z) that Kasper makes after `pixi run release-check` passes.
+are tags (vX.Y.Z) that Kasper makes with `pixi run release <major|minor|patch>`
+(tools/release.sh, which runs release-check first).
 
 Defining the workflow fails on uncommitted changes unless `GWF_ALLOW_DIRTY=1`
 is set (the pixi tasks set it). gwf also refuses to define a workflow whose

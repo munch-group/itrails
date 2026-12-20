@@ -36,8 +36,4 @@ pixi run smoke
 
 echo
 echo "release check passed for $commit"
-if [ -z "$(cd - >/dev/null && git branch -r --contains "$commit" 2>/dev/null)" ]; then
-  echo "($commit is not on any remote branch yet: push it before tagging)"
-fi
-echo "Tag it on GitHub (Releases -> Draft a new release, tag vX.Y.Z on main),"
-echo "or: git tag -a vX.Y.Z -m vX.Y.Z $commit && git push origin vX.Y.Z"
+echo "Release it with: pixi run release <major|minor|patch> (runs these checks again)"

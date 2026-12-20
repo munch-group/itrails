@@ -69,6 +69,7 @@ test = { cmd = "pytest -q test", description = "Unit tests: schema, build(), hel
 install-envs = { cmd = "python _gwfmodule.py install-envs", description = "Install the tool environments of the modules in analyses.yml" }
 smoke = { cmd = "bash tools/smoke-run.sh 2400 test/smoke/analyses.yml", env = { GWF_ALLOW_DIRTY = "1" }, description = "Run a small workflow from start to finish with the local backend" }
 release-check = { cmd = "bash tools/release-check.sh", description = "Before a release: clean tree, current pixi.lock, unit tests and the example workflow, in a fresh clone" }
+release = { cmd = "bash tools/release.sh", description = "Release a version: checks, then a GitHub release and tag (pixi run release minor; see tools/release.sh --help)" }
 
 [tasks.simulate-example]
 cmd = "python scripts/simulate_data.py"

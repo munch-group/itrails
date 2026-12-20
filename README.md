@@ -34,14 +34,15 @@ Checks:
 ```bash
 pixi run test             # unit tests: configuration and targets (nothing runs)
 pixi run smoke            # every step on a 40 kb alignment, local backend (minutes)
-pixi run release-check    # before tagging a release: both, in a fresh clone of the commit
+pixi run release-check    # the checks before a release: both, in a fresh clone of the commit
 ```
 
-CI runs both on every push and pull request. To release a version, run
-`pixi run release-check` on `main` with everything committed and pushed,
-then tag the commit it names with a semantic version (`v1.2.0`), on GitHub
-(*Releases → Draft a new release*) or with `git tag -a v1.2.0 -m v1.2.0 &&
-git push origin v1.2.0`. Parent projects pin the submodule to these tags.
+CI runs both on every push and pull request. To release a version, on `main`
+with everything committed and pushed and `gh` logged in, run `pixi run
+release minor --dry-run`, then `pixi run release minor` (or major, patch).
+`tools/release.sh` takes the next version from the latest tag, checks that
+the Tests workflow passed, runs `release-check`, and creates the GitHub
+release and tag. Parent projects pin the submodule to these tags.
 
 ## Use as a submodule
 
