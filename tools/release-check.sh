@@ -36,4 +36,4 @@ pixi run smoke
 
 echo
 echo "release check passed for $commit"
-echo "Release it with: pixi run release <major|minor|patch> (runs these checks again)"
+[ -n "${RELEASE_CHECK_QUIET:-}" ] || echo "Release it with: pixi run release <major|minor|patch> (runs these checks again)"

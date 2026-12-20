@@ -38,11 +38,13 @@ pixi run release-check    # the checks before a release: both, in a fresh clone 
 ```
 
 CI runs both on every push and pull request. To release a version, on `main`
-with everything committed and pushed and `gh` logged in, run `pixi run
-release minor --dry-run`, then `pixi run release minor` (or major, patch).
-`tools/release.sh` takes the next version from the latest tag, checks that
-the Tests workflow passed, runs `release-check`, and creates the GitHub
-release and tag. Parent projects pin the submodule to these tags.
+with everything committed, run `pixi run release minor --dry-run`, then
+`pixi run release minor` (or major, patch). `tools/release.sh` needs no
+network: it takes the next version from the latest local tag, runs
+`release-check`, tags the commit locally and prints one `gh` command; run
+that anywhere you are logged in to GitHub, after pushing `main`, to check
+that the Tests workflow passed and create the GitHub release and tag.
+Parent projects pin the submodule to these tags.
 
 ## Use as a submodule
 
