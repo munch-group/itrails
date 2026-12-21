@@ -37,13 +37,8 @@ pixi run smoke            # every step on a 40 kb alignment, local backend (minu
 pixi run release-check    # the checks before a release: both, in a fresh clone of the commit
 ```
 
-CI runs both on every push and pull request. To release a version, on `main`
-with everything committed, run `pixi run release minor --dry-run`, then
-`pixi run release minor` (or major, patch). `tools/release.sh` needs no
-network: it runs `release-check` and commits the new version in
-`pixi.toml`. Push `main` and that is all: once the tests pass, the Tests
-workflow tags the version and creates the GitHub release. Parent projects
-pin the submodule to these tags.
+CI runs both on every push and pull request. Parent projects pin the
+submodule to release tags (see Develop below for releasing).
 
 ## Use as a submodule
 
@@ -82,6 +77,13 @@ pixi run smoke
 pixi run release-check   # the checks before a release
 pixi run release minor   # checks, then commits the new version; push main and CI releases it
 ```
+
+To release a version, run `pixi run release minor` (or `major`, `patch`, an
+exact version) on `main` with everything committed. It runs the release
+check and commits the new version in `pixi.toml` as "Release vX.Y.Z". Push
+`main` (`walls push main` in a walls box) and that is all: once the tests
+pass, the Tests workflow creates the tag and the GitHub release. The script
+also prints how to move a parent project to the new version.
 
 A `vcf2maf` step (`itrails_vcf2maf_{name}`, running `scripts/vcf_to_maf.py`) reconstructs the **first haplotype** of each sample (`haplotype: 2` selects the second) by writing its phased variant alleles onto the reference sequence, and writes `alignment/{name}.maf` in 1 Mb blocks (`block_size`). Everything downstream — optimize, windowing, decode, concat — is unchanged.
 
