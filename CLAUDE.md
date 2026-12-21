@@ -49,10 +49,11 @@ gwf project that lists it in its own `analyses.yml`.
     pixi run smoke           # every step on test/smoke/, local backend (~15 min on one CPU)
     pixi run release-check   # both, in a fresh clone; before tagging
 
-CI runs the unit tests and the smoke run (`smoke_in_ci: true`). Releases
-are tags (vX.Y.Z) that Kasper makes with `pixi run release <major|minor|patch>`:
-tools/release.sh runs release-check, tags locally and prints a gh command
-(run outside the repository folder) that creates the GitHub release.
+CI runs the unit tests and the smoke run. Releases are tags (vX.Y.Z). Kasper runs `pixi run release
+<major|minor|patch>`: tools/release.sh runs release-check and commits the
+new version in pixi.toml ("Release vX.Y.Z"; never edit that line by hand).
+When main is pushed, the Tests workflow's release job
+(tools/publish-release.sh) tags and releases it once the tests pass.
 
 Defining the workflow fails on uncommitted changes unless `GWF_ALLOW_DIRTY=1`
 is set (the pixi tasks set it). gwf also refuses to define a workflow whose

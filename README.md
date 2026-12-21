@@ -40,11 +40,10 @@ pixi run release-check    # the checks before a release: both, in a fresh clone 
 CI runs both on every push and pull request. To release a version, on `main`
 with everything committed, run `pixi run release minor --dry-run`, then
 `pixi run release minor` (or major, patch). `tools/release.sh` needs no
-network: it takes the next version from the latest local tag, runs
-`release-check`, tags the commit locally and prints one `gh` command; run
-that anywhere you are logged in to GitHub, after pushing `main`, to check
-that the Tests workflow passed and create the GitHub release and tag.
-Parent projects pin the submodule to these tags.
+network: it runs `release-check` and commits the new version in
+`pixi.toml`. Push `main` and that is all: once the tests pass, the Tests
+workflow tags the version and creates the GitHub release. Parent projects
+pin the submodule to these tags.
 
 ## Use as a submodule
 
@@ -77,41 +76,11 @@ Parent projects written for earlier versions can still call `itrails_workflow(gw
 
 ## Windowed analyses
 
-For a genome-scale alignment, set `window_size` (per analysis, or for all analyses of the module), e.g.:
-
-```yaml
-analyses:
-  - name: primates
-    maf: data/alignment.maf
-    config: config/itrails_config.yaml
-    window_size: 2000000
-    species: [hg38, panTro5, gorGor5, ponAbe2]
-```
-
-The alignment is then split into 2 Mb windows at MAF-block boundaries (lossless — iTRAILS treats each block as an independent sequence), every window is decoded as its own job, and the per-window CSVs are concatenated into `concat/{name}.viterbi.csv` / `concat/{name}.posterior.csv`, each row prefixed with `window`, `chrom`, `block_start` and `src_block` columns that place it on the genome. The window MAFs and the `windows.tsv` / `blocks.tsv` manifests live in `split/`, and the per-window decode files in `viterbi/` and `posterior/`.
-
-- **`fit: genome`** (default) fits the model once on the whole alignment and decodes every window with it — the standard coalescent-HMM setup.
-- **`fit: window`** fits a separate model per window (one heavy `itrails-optimize` job each) for studying parameter variation along the genome; expect noisy estimates from small windows.
-
-Notes:
-
-- Windows are binned by the start coordinate of the `reference` species' line in each block (first line of the block if `reference` is unset). Blocks are never split, so window edges are approximate at block granularity.
-- Set `species` to the iTRAILS `species_list` so the splitter drops the same incomplete blocks the iTRAILS parser would skip; otherwise the block-index annotation in the concatenated CSVs assumes every block parses.
-- Window boundaries are derived from the MAF **when the workflow is defined** (the scan is cached by file size/mtime), so the MAF must already exist — if an upstream target produces it, run that part first.
-- `resources` for `viterbi`/`posterior` (and `optimize` with `fit: window`) apply to *each* per-window job, so size them for a single window. The concatenated posterior CSV has one row per alignment position and can get very large for a whole genome.
-
-## Starting from phased VCFs instead of an alignment
-
-For closely related species that were all mapped and variant-called against the same reference genome — e.g. baboon species against the macaque genome — the shared coordinate system makes the genomes implicitly aligned, and the workflow can build the four-species alignment itself from phased (g)VCFs. Give `vcf`, `fasta` and `samples` instead of `maf`:
-
-```yaml
-analyses:
-  - name: baboons
-    vcf: [data/papio.g.vcf.gz, data/theropithecus.g.vcf.gz]  # or a single path
-    fasta: data/rheMac10.fa           # reference the VCFs were called against
-    samples: [pAnubis1, pHamadryas1, pCynocephalus1, REF]    # A, B, C, outgroup
-    config: config/baboons_config.yaml
-    window_size: 2000000
+```bash
+pixi run test
+pixi run smoke
+pixi run release-check   # the checks before a release
+pixi run release minor   # checks, then commits the new version; push main and CI releases it
 ```
 
 A `vcf2maf` step (`itrails_vcf2maf_{name}`, running `scripts/vcf_to_maf.py`) reconstructs the **first haplotype** of each sample (`haplotype: 2` selects the second) by writing its phased variant alleles onto the reference sequence, and writes `alignment/{name}.maf` in 1 Mb blocks (`block_size`). Everything downstream — optimize, windowing, decode, concat — is unchanged.

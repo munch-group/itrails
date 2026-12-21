@@ -36,7 +36,10 @@ The module makes everything that matters part of the spec:
   changing the environment reruns everything that runs in it;
 - specs hold no absolute paths: paths are relative to the workflow's folder,
   and pixi is found when the job runs. Moving or cloning the project
-  elsewhere therefore reruns nothing.
+  elsewhere therefore reruns nothing. pixi environments cannot move with it:
+  after moving a project, delete its `.pixi/` folders (`find . -name .pixi
+  -type d -prune -exec rm -rf {} +`) and run `pixi install --frozen` and
+  `pixi run install-envs`, which recreate the same environments.
 
 ## Software
 
