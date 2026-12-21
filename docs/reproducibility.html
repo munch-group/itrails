@@ -326,7 +326,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <ul>
 <li>parameters are on the command line in the spec;</li>
 <li>every spec starts with comments holding the sha256 of the module’s <code>pixi.lock</code> and of the scripts and configuration files it reads (<code>m.stamp(...)</code>), so changing a script reruns the targets that use it, and changing the environment reruns everything that runs in it;</li>
-<li>specs hold no absolute paths: paths are relative to the workflow’s folder, and pixi is found when the job runs. Moving or cloning the project elsewhere therefore reruns nothing.</li>
+<li>specs hold no absolute paths: paths are relative to the workflow’s folder, and pixi is found when the job runs. Moving or cloning the project elsewhere therefore reruns nothing. pixi environments cannot move with it: after moving a project, delete its <code>.pixi/</code> folders (<code>find . -name .pixi -type d -prune -exec rm -rf {} +</code>) and run <code>pixi install --frozen</code> and <code>pixi run install-envs</code>, which recreate the same environments.</li>
 </ul>
 </section>
 <section id="software" class="level2">
