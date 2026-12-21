@@ -21,6 +21,9 @@ gwf project that lists it in its own `analyses.yml`.
   arrive with `copier update`.
 - `test/test_module.py`: unit tests; `test/smoke/`: the small alignment,
   iTRAILS config and analyses.yml of the smoke run.
+- `module.yml`: what the module does (summary, tasks, inputs, outputs, main
+  settings, status), read to build the module catalogue. Keep it current
+  when SCHEMA or the outputs change.
 - Docs: a Quarto book at the root (`_quarto.yml`, `index.qmd`, `docs/`). Keep
   `docs/configuration.qmd` and `docs/outputs.qmd` in step with `SCHEMA` and
   the targets.

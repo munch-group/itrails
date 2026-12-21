@@ -1,0 +1,14 @@
+# What this module does, for the module catalogue that tells Claude (and
+# people) which module to use for a task. Keep it in step with SCHEMA and
+# docs/ when the module changes; the version comes from pixi.toml.
+summary: TRAILS coalescent HMM with iTRAILS (incomplete lineage sorting, gene-tree topologies along the genome)
+tasks: [incomplete lineage sorting, ILS, TRAILS, iTRAILS, coalescent HMM, gene-tree topologies, speciation times, ancestral population sizes]
+status: stable
+inputs:
+  - four-genome MAF alignment (species A, B, C, outgroup), or phased VCFs plus a reference FASTA (vcf2maf writes one haplotype per sample)
+  - iTRAILS config (parameter ranges, species_list)
+outputs:
+  - optimize/{name}.best_model.yaml (fitted sizes and split times)
+  - viterbi/{name}.viterbi.csv and posterior/{name}.posterior.csv, concatenated across windows
+settings: [window_size, block_size, regions, haplotype, config]
+notes: The example is slow, so the smoke run uses test/smoke/ (about 15 minutes).

@@ -1,86 +1,54 @@
-on:
-  push:
-    branches:
-      - main
-
 name: Render and Publish
 
-# you need these permissions to publish to GitHub pages
+# Renders the documentation book (_quarto.yml at the root) and deploys it to
+# GitHub Pages as a workflow artifact: no gh-pages branch. Needs, once per
+# repository, Settings → Pages → Source: "GitHub Actions" (or:
+# gh api -X POST repos/OWNER/NAME/pages -f build_type=workflow).
+# This module's own docs workflow (a book with notebook chapters), not the
+# template's: keep it when template updates bring changes to the template's.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
 permissions:
-    contents: write
-    pages: write
+  contents: read
+  pages: write     # to deploy to Pages
+  id-token: write  # to verify the deployment's origin
+
+# One deployment at a time; let a running one finish.
+concurrency:
+  group: pages
+  cancel-in-progress: false
 
 jobs:
-  build-deploy:
-    # runs-on: ubuntu-latest
-    runs-on: macos-latest
+  build:
+    runs-on: ubuntu-latest
     timeout-minutes: 20
-
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v4
+      # The default environment has quarto and Jupyter (for the notebook
+      # chapters, which show their saved outputs: freeze: auto).
+      - uses: prefix-dev/setup-pixi@v0.11.3
         with:
-          python-version: '3.x'
-      # - run: pip install -e .
+          locked: true
+          cache: true
 
-      # Quarto may start a Jupyter kernel for the notebook chapters
-      - name: Install Jupyter
-        run: pip install jupyter
+      - name: Render the book
+        run: pixi run docs
 
-      # - uses: r-lib/actions/setup-r@v2
-      # - uses: r-lib/actions/setup-r-dependencies@v2
-      #   with:
-      #     packages: |
-      #       any::downloadthis
-      #     # extra-packages: |
-      #     #   any::downloadthis
-
-      - name: Set up Quarto
-        uses: quarto-dev/quarto-actions/setup@v2
-        # with:
-        #   # To install LaTeX to build PDF book (needed only if a pdf format
-        #   # or a `downloads: [pdf]` book option is added back)
-        #   tinytex: true
-        #   # uncomment below and fill to pin a version
-        #   # version: SPECIFIC-QUARTO-VERSION-HERE
-
-      # The site is HTML only: no LaTeX (thesis/PDF download) and no Chrome
-      # (reveal.js slides) are needed. Re-add `quarto install tinytex` and
-      # browser-actions/setup-chrome here if either comes back.
-
-      - name: Render Quarto Project - default profile
-        uses: quarto-dev/quarto-actions/render@v2
-        env:
-          QUARTO_PROFILE: default
+      - uses: actions/upload-pages-artifact@v4
         with:
-          path: .
-          to: html
+          path: _book
 
-      # quarto publish in CI needs the branch to exist: on the first run,
-      # create it empty.
-      - name: Create the gh-pages branch
-        env:
-          GIT_AUTHOR_NAME: github-actions[bot]
-          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
-          GIT_COMMITTER_NAME: github-actions[bot]
-          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
-        run: |
-          if ! git ls-remote --exit-code --heads origin gh-pages >/dev/null; then
-            tree=$(git hash-object -w -t tree /dev/null)
-            commit=$(git commit-tree "$tree" -m "Create gh-pages for the documentation site")
-            git push origin "$commit:refs/heads/gh-pages"
-          fi
-
-      - name: Publish to GitHub Pages
-        uses: quarto-dev/quarto-actions/publish@v2
-        with:
-          target: gh-pages
-          path: .
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # this secret is always available for github actions
-
-    permissions:
-      contents: write
-#     pages: write
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
