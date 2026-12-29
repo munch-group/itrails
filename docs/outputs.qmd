@@ -169,3 +169,12 @@ vit.groupby('state')['length'].sum().sort_values(ascending=False)
 
 `notebooks/example.ipynb`, which `pixi run docs` executes once the results exist, does exactly
 this and plots the results; it is included in these pages under **Notebooks**.
+
+## Standard notebooks
+
+The step `notebooks` runs the module's standard notebooks for each analysis
+(output key `notebook`), into `notebooks/<analysis>/` under the module's
+`output_dir`. `nb01_summary.ipynb` makes what the project gives the module
+(samples, populations, sexes, chromosomes, regions, parameters) and the paths
+of the results available. A project can copy the notebooks and have its
+copies run instead: see [Use as a submodule](submodule.qmd#notebooks).

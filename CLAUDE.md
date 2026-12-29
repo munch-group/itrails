@@ -15,6 +15,14 @@ gwf project that lists it in its own `analyses.yml`.
   `split_maf.py` and `vcf_to_maf.py` are also imported when the workflow is
   defined (window boundaries), in the parent project's Python, so their
   module level must import only the standard library.
+- `notebooks/`: the standard notebooks, run for every analysis in name order
+  (`nb01_*.ipynb`, `nb02_*.ipynb`, ...; others are not run). `build()` says
+  what each reads (`m.notebooks`). `nb01_summary` is in every module and
+  gives `samples`, `populations`, `sexes`, `chromosomes`, `regions` and
+  `parameters` the same names everywhere; keep it in step with SCHEMA.
+  Kasper writes the rest and decides which other notebooks there are. They have
+  their own environment, `notebooks/pixi.toml` and `pixi.lock`.
+  The other notebooks there are older examples and are not run.
 - `workflow.py`, `_gwfmodule.py`, `tools/`, `.gwfconf.json`,
   `.github/workflows/test.yml` and `template-update.yml`: owned by the
   template. Do not edit them here; changes belong in munch-group-tool and
@@ -43,6 +51,10 @@ gwf project that lists it in its own `analyses.yml`.
   target may produce, such as the iTRAILS config: declare them as inputs.
 - No absolute paths in specs (gwf hashes spec text; moving the project must
   not rerun anything). Use `m.script()`, `m.file()`, `m.path()`.
+- `build()` reads no input files, except those that decide which targets
+  there are (a sample table): these with `m.table(path, read=...,
+  analysis=name)`, and skip the analysis when it returns None (the workflow
+  has yet to make the file). See docs/developing.qmd.
 - Every configuration key is in `SCHEMA` with a description.
 - After changing pixi.toml: `pixi install --all`, commit pixi.lock.
 

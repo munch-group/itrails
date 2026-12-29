@@ -41,6 +41,7 @@ ignored. The configuration as used, with defaults filled in, is written to
 | `window_size` | none | default window size for every analysis |
 | `fit` | `genome` | default fit for windowed analyses |
 | `resources` | | gwf options per step for every analysis (below) |
+| `notebooks` | `true` | run the module's standard notebooks for each analysis (gwf options: the step `notebooks`) |
 
 ### Input keys
 

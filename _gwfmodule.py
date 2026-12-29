@@ -16,8 +16,12 @@ Contents:
   modules (the standalone workflow.py and parent projects both use it);
 - `Module`: what a module's `build()` uses to validate its configuration,
   name targets and outputs, run commands in its pixi environment, stamp
-  specs and record provenance;
-- `validate`: a small JSON Schema subset validator that fills in defaults.
+  specs, read tables that decide which targets there are (`Module.table`)
+  and record provenance;
+- `validate`: a small JSON Schema subset validator that fills in defaults;
+- notebooks run by the workflow: a module's standard ones
+  (`Module.notebooks`) and a project's own, run in place (`notebooks` in its
+  analyses.yml). tools/run_notebook.py runs them.
 """
 
 import copy
@@ -34,7 +38,7 @@ from pathlib import Path
 
 import yaml
 
-HELPER_VERSION = "1.1"
+HELPER_VERSION = "1.3"
 
 #: Set to 1 to define the workflow although the module or project repository
 #: has uncommitted changes. Provenance then records the run as dirty.
@@ -47,6 +51,10 @@ class ConfigError(ValueError):
 
 class DirtyRepositoryError(RuntimeError):
     """The module or project has uncommitted changes."""
+
+
+class Waiting(Exception):
+    """A reference to targets that cannot be defined yet (see Module.table)."""
 
 
 # ---------------------------------------------------------------------------
@@ -199,11 +207,30 @@ def _strip_credentials(url):
     return re.sub(r"^(\w+://)[^/@]+@", r"\1", url) if url else url
 
 
+def _only_outputs_changed(top, status_line):
+    """
+    Whether a line of `git status --porcelain` is a notebook whose cells have
+    the same text as in HEAD: running a notebook in place changes only its
+    outputs and metadata, which do not decide any result.
+    """
+    status, _, path = status_line.strip().partition(" ")
+    path = path.strip()
+    if status not in ("M", "MM") or not path.endswith(".ipynb"):
+        return False
+    committed = _git(top, "show", f"HEAD:{path}")
+    try:
+        return (notebook_cells(json.loads(committed))
+                == notebook_cells(json.loads((Path(top) / path).read_text())))
+    except (OSError, TypeError, ValueError, KeyError):
+        return False
+
+
 def git_state(directory):
     """
     Commit, tag description, remote and uncommitted changes of the git
     repository at `directory`. `commit` is None outside a repository.
-    Untracked files count as changes; ignored files do not.
+    Untracked files count as changes; ignored files and new outputs of
+    committed notebooks do not.
     """
     top = _git(directory, "rev-parse", "--show-toplevel")
     if top is None:
@@ -212,10 +239,12 @@ def git_state(directory):
     # .gwfconf.json holds gwf's runtime settings (backend, worker port), which
     # do not change results, and the smoke run edits it temporarily.
     changes = [line for line in (status or "").splitlines()
-               if line.strip() and not line.endswith(".gwfconf.json")]
+               if line.strip() and not line.endswith(".gwfconf.json")
+               and not _only_outputs_changed(top, line)]
+    describe = _git(directory, "describe", "--tags", "--always")
     return {
         "commit": _git(directory, "rev-parse", "HEAD"),
-        "describe": _git(directory, "describe", "--tags", "--always", "--dirty"),
+        "describe": f"{describe}-dirty" if describe and changes else describe,
         "remote": _strip_credentials(_git(directory, "remote", "get-url", "origin")),
         "dirty": bool(changes),
         "changes": changes[:50],
@@ -236,6 +265,96 @@ def _check_clean(label, state):
                       stacklevel=3)
     else:
         raise DirtyRepositoryError(message)
+
+
+# ---------------------------------------------------------------------------
+# Notebooks
+# ---------------------------------------------------------------------------
+
+#: Notebooks the workflow runs are named nb01_*.ipynb, nb02_*.ipynb, ...
+NOTEBOOK_NAME = re.compile(r"^nb\d\d_[A-Za-z0-9_.-]+\.ipynb$")
+
+#: Schema for a module's `notebooks` setting.
+NOTEBOOKS_SCHEMA = {
+    "type": "boolean", "default": True,
+    "description": "run the module's standard notebooks for each analysis",
+}
+
+
+def notebook_cells(notebook, code_only=False):
+    """[type, text] of a notebook's cells: what it says, without outputs."""
+    cells = []
+    for cell in notebook["cells"]:
+        source = cell["source"]
+        text = source if isinstance(source, str) else "".join(source)
+        if not code_only or cell["cell_type"] == "code":
+            cells.append([cell["cell_type"], text])
+    return cells
+
+
+def notebook_hash(path):
+    """Hash of a notebook's code. tools/run_notebook.py has the same function."""
+    cells = notebook_cells(json.loads(Path(path).read_text()), code_only=True)
+    return sha256_text(json.dumps(cells), 12)
+
+
+def find_notebooks(folder):
+    """
+    The notebooks in `folder` that the workflow runs, in the order they run:
+    nb01_*.ipynb, nb02_*.ipynb, ... sorted by name. Others are ignored,
+    except names that look like a mistake (nb1_x, nb100_x).
+    """
+    names = sorted(p.name for p in Path(folder).glob("*.ipynb"))
+    wrong = [n for n in names if re.match(r"^nb\d", n) and not NOTEBOOK_NAME.match(n)]
+    if wrong:
+        raise ConfigError(f"{folder}: notebooks run by the workflow are named "
+                          f"nb01_NAME.ipynb, with two digits and only letters, "
+                          f"digits and _.- in NAME; not {', '.join(wrong)}")
+    return [n for n in names if NOTEBOOK_NAME.match(n)]
+
+
+def _files(value):
+    """All the paths in (nested) notebook inputs, each once."""
+    if value is None:
+        return []
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, (list, tuple)):
+        return list(dict.fromkeys(p for v in value for p in _files(v)))
+    return [str(value)]
+
+
+def _notebook_target(root, *, label, notebook, runner, run, lock, params_file,
+                     params, output, earlier, options, in_place):
+    """
+    A target that runs `notebook` with `runner` (tools/run_notebook.py). All
+    paths are relative to `root`. `output` is the notebook with its results
+    or, when it is run in place, a marker file: the notebook itself is then
+    neither input nor output, as each run changes it. Its code is in the spec
+    as a hash instead. `earlier`: outputs of the notebooks before this one.
+    """
+    from gwf import AnonymousTarget
+
+    text = json.dumps(params, indent=2, default=str) + "\n"
+    try:
+        write_if_changed(root / params_file, text)
+    except OSError as e:
+        warnings.warn(f"could not write {params_file}: {e}", stacklevel=2)
+    code = notebook_hash(root / notebook)
+    lock_hash = sha256(root / lock, 12) if (root / lock).exists() else "none"
+    spec = f"""
+# {label}: notebook environment pixi.lock sha256 {lock_hash}
+# {notebook} code sha256 {code}
+# {params_file} sha256 {sha256_text(text, 12)}
+# {runner} sha256 {sha256(root / runner, 12)}
+set -euo pipefail
+{run} python {runner} {"--in-place " if in_place else ""}--code {code} \\
+    --params {params_file} --output {output} {notebook}
+"""
+    return AnonymousTarget(
+        inputs={"files": _files(params["inputs"]), "earlier": list(earlier)},
+        outputs={"done" if in_place else "notebook": output},
+        options=options, spec=spec, working_dir=str(root))
 
 
 # ---------------------------------------------------------------------------
@@ -279,6 +398,8 @@ class Module:
         m.run               # runs a command line in the module's tool env
         m.stamp(*files)     # spec comment that reruns targets on changes
         m.resources(...)    # merged gwf options for a step
+        m.table(path, ...)  # a file that decides which targets there are
+        m.notebooks(...)    # targets that run the module's notebooks
 
     On creation it checks that the module and the project have no
     uncommitted changes, and writes `config.yml` and `provenance.json` to
@@ -294,6 +415,7 @@ class Module:
         #: folder gwf was started from rather than the workflow's folder.
         self.workdir = str(self.root)
         self.prefix = target_name(prefix)
+        self._run_prefix = run_prefix
         self.output_dir = Path(output_dir).as_posix().rstrip("/")
         self.env = env
         self.config = validate(config or {}, schema, path=prefix)
@@ -392,6 +514,110 @@ class Module:
             merged.update((analysis.get("resources") or {}).get(step) or {})
         return merged
 
+    # -- tables that decide which targets there are -------------------------
+
+    def table(self, path, read=None, analysis=None):
+        """
+        Read a file that `build()` needs to know which targets to define (a
+        sample table, a list of regions), when a target may make that file.
+        Returns `read(path)`, with the absolute path (without `read`, the
+        path itself), or None when the file is not ready:
+
+        - it does not exist, but a target defined earlier makes it;
+        - it exists, but the target that makes it has to run again, because
+          its inputs are newer (gwf's own rule).
+
+        On None, define no targets that depend on the file, normally by
+        skipping `analysis`, whose name the warning mentions. They appear the
+        next time gwf is run after the file is made. A missing file that no
+        target makes is a ConfigError.
+
+        Only for files that decide which targets there are: any other file
+        belongs in a target's inputs, and gwf then handles the order.
+        """
+        path = _absolute(self.root, path)
+        what = f"{self.prefix}: analysis {analysis}" if analysis else self.prefix
+        maker = _maker(self.gwf, path)
+        if maker is None:
+            if not path.exists():
+                raise ConfigError(f"{what}: {self._rel(path)} does not exist, and "
+                                  f"no target defined earlier makes it")
+        elif not path.exists() or _outdated(self.gwf, maker):
+            state = "is out of date" if path.exists() else "does not exist yet"
+            _wait(self.gwf, self.prefix, analysis,
+                  f"{self._rel(path)} {state}: {maker.name} makes it", stacklevel=3)
+            return None
+        return read(str(path)) if read else str(path)
+
+    # -- notebooks ---------------------------------------------------------
+
+    def notebooks(self, analysis, inputs, **options):
+        """
+        Targets that run the module's standard notebooks, notebooks/nb01_*.ipynb,
+        nb02_*.ipynb, ..., for one analysis, in name order: each also depends
+        on all the earlier ones. `inputs` says what each of them reads:
+
+            targets["notebooks"] += m.notebooks(analysis, {
+                "nb01_summary.ipynb": {"windows": gc.outputs["windows"]},
+            })
+
+        with paths, or lists or dicts of paths. Every such notebook in the
+        folder must be there. `options` are default gwf options (the step is
+        called `notebooks` in `resources`). Returns no targets when the
+        module's `notebooks` setting is false.
+
+        A notebook gets its `inputs`, the analysis's `config` and a folder
+        for `files` it writes for later ones from a JSON file (see its first
+        cell). The results are in <output_dir>/notebooks/<analysis>/. They run
+        in the environment of notebooks/pixi.toml, which is apart from the
+        module's own, so that a change to it does not rerun the analyses.
+        """
+        name = analysis["name"]
+        folder = self.dir / "notebooks"
+        found = find_notebooks(folder)
+        if set(found) != set(inputs):
+            raise ConfigError(
+                f"{self.prefix}: m.notebooks() in build() must name the notebooks "
+                f"in {self._rel(folder)}: not named {sorted(set(found) - set(inputs))}, "
+                f"not found {sorted(set(inputs) - set(found))}")
+        settings = {k: v for k, v in {**self.config, **analysis}.items()
+                    if k not in ("analyses", "resources", "notebooks")}
+        out = self.path("notebooks", name)
+        registry = getattr(self.gwf, "notebooks", None)  # workflow_from_yaml's
+        run = self._run_prefix
+        if run is None:
+            run = (f"{_PIXI} run --frozen --manifest-path "
+                   f"{self._rel(folder / 'pixi.toml')}")
+        enabled = self.config.get("notebooks", True)
+        if enabled and found and self._run_prefix is None \
+                and not (folder / ".pixi" / "envs" / "default").exists():
+            warnings.warn(f"The notebook environment of {self._rel(self.dir)} is not "
+                          f"installed. Install it before submitting jobs:\n"
+                          f"    python _gwfmodule.py install-envs", stacklevel=2)
+        options = self.resources("notebooks", analysis, **{
+            "cores": 1, "memory": "8g", "walltime": "02:00:00", **options})
+        targets, earlier = [], []
+        for notebook in found:
+            stem = notebook.removesuffix(".ipynb")
+            params = {"inputs": inputs[notebook], "config": settings,
+                      "files": f"{out}/files"}
+            if registry is not None:  # for `like` in the project's notebooks
+                registry[f"{self.prefix}/{name}/{stem}"] = params
+            if not enabled:
+                continue
+            template = _notebook_target(
+                self.root, label=self.prefix,
+                notebook=self._rel(folder / notebook),
+                runner=self.file("tools/run_notebook.py"), run=run,
+                lock=self._rel(folder / "pixi.lock"),
+                params_file=f"{out}/{stem}.json", params=params,
+                output=f"{out}/{notebook}", earlier=earlier,
+                options=options, in_place=False)
+            targets.append(self.gwf.target_from_template(
+                self.target_name("notebooks", name, stem), template))
+            earlier.append(f"{out}/{notebook}")
+        return targets
+
     # -- records -----------------------------------------------------------
 
     def _write_records(self):
@@ -426,6 +652,56 @@ class Module:
 
 
 # ---------------------------------------------------------------------------
+# Targets that wait for a table
+# ---------------------------------------------------------------------------
+
+def _absolute(root, path):
+    return Path(os.path.abspath(Path(root) / path))
+
+
+def _maker(gwf, path):
+    """The target defined so far that has the file among its outputs, or None."""
+    for target in gwf.targets.values():
+        if str(path) in map(os.path.abspath, target.flattened_outputs()):
+            return target
+    return None
+
+
+def _outdated(gwf, target, seen=()):
+    """
+    Whether the target has to run (again) going by its files, as gwf decides
+    it: an output is missing, or an input is newer than an output, or this
+    holds for a target that makes an input. A changed spec does not count.
+    """
+    if target.name in seen:
+        return False  # a cycle, which gwf reports
+    try:
+        made = min(os.stat(p).st_mtime for p in target.flattened_outputs())
+        for p in target.flattened_inputs():
+            maker = _maker(gwf, os.path.abspath(p))
+            if maker and _outdated(gwf, maker, (*seen, target.name)):
+                return True
+            if os.stat(p).st_mtime > made:
+                return True
+    except FileNotFoundError:
+        return True
+    return False
+
+
+def _wait(gwf, prefix, analysis, reason, stacklevel=2):
+    """
+    Warn that an analysis (None: the whole module) has no targets yet, and
+    note it on the workflow, so that references to it wait too.
+    """
+    waiting = getattr(gwf, "waiting", None)  # only on workflow_from_yaml's own
+    if waiting is not None:
+        waiting.setdefault(prefix, {})[analysis] = reason
+    what = f"{prefix}: analysis {analysis}" if analysis else prefix
+    warnings.warn(f"{what} waits, so it has no targets yet: {reason}. When that "
+                  f"is done, run gwf again.", stacklevel=stacklevel + 1)
+
+
+# ---------------------------------------------------------------------------
 # Building a workflow from analyses.yml
 # ---------------------------------------------------------------------------
 
@@ -450,6 +726,31 @@ PROJECT_SCHEMA = {
                                    "description": "default steps/<key>"},
                     "run_prefix": {"type": "string",
                                    "description": "replaces the pixi run prefix"},
+                },
+            },
+        },
+        "notebooks": {
+            "type": ["object", "null"],
+            "description": "what the project's own notebooks/nb01_*.ipynb, ... read; "
+                           "one entry per notebook",
+            "additionalProperties": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "like": {"type": "string", "pattern": r"^[^/]+/[^/]+/[^/]+$",
+                             "description": "module/analysis/notebook: the inputs and "
+                                            "configuration of that standard notebook"},
+                    "inputs": {"type": "object",
+                               "description": "name: path, @ reference or a list of "
+                                              "them; added to those of `like`"},
+                    "settings": {"type": "object",
+                                 "description": "values for the notebook, added to its "
+                                                "`config`"},
+                    "files": {"type": "string",
+                              "description": "folder for files it writes for later "
+                                             "notebooks; default steps/notebooks/files, "
+                                             "or with `like` one per module and analysis"},
+                    "resources": RESOURCES_SCHEMA,
                 },
             },
         },
@@ -504,7 +805,7 @@ _REF = re.compile(r"^@(?P<module>[^:/@]+):(?P<step>[^:/]+)"
                   r"(?:/(?P<analysis>[^:]+))?(?::(?P<output>.+))?$")
 
 
-def resolve_refs(value, built):
+def resolve_refs(value, built, waiting=None):
     """
     Replace references to other modules' outputs in a configuration value:
 
@@ -513,14 +814,16 @@ def resolve_refs(value, built):
         @module:step/analysis:output  one analysis's named output (string)
 
     `built` maps module keys to (Module prefix, targets dict). Strings that
-    start with @@ stand for a literal string starting with @.
+    start with @@ stand for a literal string starting with @. `waiting` maps
+    prefixes to analyses without targets yet ({name: reason}): a reference
+    to a target missing there, or to all of a step's, raises Waiting.
     """
     if isinstance(value, dict):
-        return {k: resolve_refs(v, built) for k, v in value.items()}
+        return {k: resolve_refs(v, built, waiting) for k, v in value.items()}
     if isinstance(value, list):
         out = []
         for v in value:
-            r = resolve_refs(v, built)
+            r = resolve_refs(v, built, waiting)
             out.extend(r if isinstance(v, str) and isinstance(r, list) else [r])
         return out
     if not isinstance(value, str) or not value.startswith("@"):
@@ -534,6 +837,11 @@ def resolve_refs(value, built):
         raise ConfigError(f"{value!r}: no module {m['module']!r} defined before "
                           f"this one (modules are built in file order)")
     prefix, targets = built[m["module"]]
+    held = (waiting or {}).get(prefix)
+    if held and (m["analysis"] is None or
+                 target_name(prefix, m["step"], m["analysis"])
+                 not in [t.name for t in targets.get(m["step"], [])]):
+        raise Waiting(f"{value} waits: {'; '.join(dict.fromkeys(held.values()))}")
     if m["step"] not in targets:
         raise ConfigError(f"{value!r}: module {m['module']!r} has no step "
                           f"{m['step']!r} (has {', '.join(targets)})")
@@ -547,6 +855,126 @@ def resolve_refs(value, built):
     if m["analysis"] is not None and m["output"] is not None and len(paths) == 1:
         return paths[0]
     return paths
+
+
+def _resolve_section(gwf, prefix, section, built):
+    """
+    The module's section with its references resolved, without the analyses
+    that refer to targets that wait; None when nothing is left to build.
+    """
+    waiting = getattr(gwf, "waiting", None)
+    analyses = section.get("analyses")
+    split = (isinstance(analyses, list) and bool(analyses)
+             and all(isinstance(a, dict) for a in analyses))
+    rest = {k: v for k, v in section.items() if not (split and k == "analyses")}
+    try:
+        resolved = resolve_refs(rest, built, waiting)
+    except Waiting as e:
+        _wait(gwf, prefix, None, str(e))
+        return None
+    if split:
+        kept = []
+        for analysis in analyses:
+            try:
+                kept.append(resolve_refs(analysis, built, waiting))
+            except Waiting as e:
+                _wait(gwf, prefix, analysis.get("name"), str(e))
+        if not kept:
+            return None
+        # in the section's own order, which config.yml records
+        resolved = {k: kept if k == "analyses" else resolved[k] for k in section}
+    return resolved
+
+
+def _like(gwf, ref):
+    """What the standard notebook module/analysis/notebook reads."""
+    module, analysis, stem = ref.split("/")
+    prefix = target_name(module)
+    key = f"{prefix}/{analysis}/{stem.removesuffix('.ipynb')}"
+    known = getattr(gwf, "notebooks", {})
+    if key in known:
+        return known[key], f"{prefix}_{analysis}"
+    waiting = (getattr(gwf, "waiting", None) or {}).get(prefix, {})
+    for name in (analysis, None):
+        if name in waiting:
+            raise Waiting(f"{ref} waits: {waiting[name]}")
+    raise ConfigError(f"like: {ref}: there is no such standard notebook "
+                      f"(there are: {', '.join(known) or 'none'})")
+
+
+def project_notebooks(gwf, entries, root, built):
+    """
+    Targets that run the project's notebooks/nb01_*.ipynb, nb02_*.ipynb, ...
+    in place, in name order: each depends on its inputs and on all the
+    earlier ones. `entries` is the `notebooks` section of analyses.yml.
+    """
+    folder = root / "notebooks"
+    if (folder / "pixi.toml").exists():
+        # a module's standard notebooks, which its build() runs
+        if entries:
+            raise ConfigError("notebooks: this folder is a module, whose build() "
+                              "says what its notebooks read (m.notebooks)")
+        return []
+    found = find_notebooks(folder)
+    entries = entries or {}
+    unknown = sorted(set(entries) - set(found))
+    if unknown:
+        raise ConfigError(f"notebooks: not in notebooks/, or not named "
+                          f"nb01_NAME.ipynb: {', '.join(unknown)}")
+    missing = [n for n in found if n not in entries]
+    if missing:
+        raise ConfigError(
+            f"notebooks: say in analyses.yml what {', '.join(missing)} read(s), so "
+            f"that it runs after that is made, for example\n"
+            f"    notebooks:\n"
+            f"      {missing[0]}: {{inputs: {{}}}}   # only needs the earlier notebooks")
+    if not found:
+        return []
+    _check_clean(f"Project {root}", git_state(root))
+
+    targets, earlier = [], []
+    for notebook in found:
+        entry, stem = entries[notebook], notebook.removesuffix(".ipynb")
+        inputs, settings, files = {}, {}, "steps/notebooks/files"
+        try:
+            if "like" in entry:
+                like, label = _like(gwf, entry["like"])
+                inputs.update(like["inputs"])
+                settings.update(like["config"])
+                files = f"steps/notebooks/{label}"
+            inputs.update(resolve_refs(entry.get("inputs", {}), built,
+                                       getattr(gwf, "waiting", None)))
+        except Waiting as e:
+            _wait(gwf, "notebooks", f"{stem} (and the later ones)", str(e))
+            break
+        settings.update(entry.get("settings", {}))
+        done = f"steps/notebooks/{stem}.done"
+        template = _notebook_target(
+            root, label="notebooks", notebook=f"notebooks/{notebook}",
+            runner="tools/run_notebook.py",
+            run=f"{_PIXI} run --frozen --manifest-path pixi.toml",
+            lock="pixi.lock", params_file=f"steps/notebooks/{stem}.json",
+            params={"inputs": inputs, "config": settings,
+                    "files": entry.get("files", files)},
+            output=done, earlier=earlier, in_place=True,
+            options={"cores": 1, "memory": "8g", "walltime": "02:00:00",
+                     **entry.get("resources", {})})
+        targets.append(gwf.target_from_template(target_name("notebooks", stem), template))
+        earlier.append(done)
+    return targets
+
+
+def _warn_old_helpers(key, folder):
+    """Modules with helpers before 1.3 refuse a project with new notebook outputs."""
+    try:
+        text = (folder / "_gwfmodule.py").read_text()
+        version = re.search(r'^HELPER_VERSION = "(\d+)\.(\d+)"', text, re.M)
+    except OSError:
+        return
+    if version and (int(version[1]), int(version[2])) < (1, 3):
+        warnings.warn(f"module {key} is made with an older munch-group-tool: it refuses "
+                      f"to run while notebooks have new, uncommitted outputs. Commit "
+                      f"them after each run, or update the module.", stacklevel=3)
 
 
 def workflow_from_yaml(config_path, gwf=None, root=None):
@@ -565,11 +993,21 @@ def workflow_from_yaml(config_path, gwf=None, root=None):
             analyses:
               - name: x
                 input: "@itrails:optimize/primates:best_model"
+        notebooks:                       # the project's own, run in place
+          nb01_sizes.ipynb: {like: itrails/primates/nb01_sizes}
+          nb02_compare.ipynb:
+            inputs: {model: "@itrails:optimize/primates:best_model"}
 
     Paths are relative to `root`, the workflow's working directory, which
     defaults to the folder holding the file. Returns (gwf, {key: targets}).
     """
     from gwf import Workflow
+
+    class ModulesWorkflow(Workflow):
+        """
+        A Workflow that can carry `waiting`: {prefix: {analysis: reason}}, and
+        `notebooks`: {prefix/analysis/notebook: what it reads}.
+        """
 
     config_path = Path(config_path).resolve()
     root = Path(root).resolve() if root is not None else config_path.parent
@@ -578,18 +1016,28 @@ def workflow_from_yaml(config_path, gwf=None, root=None):
     if config.get("account"):
         defaults["account"] = config["account"]
     if gwf is None:
-        gwf = Workflow(working_dir=str(root), defaults=defaults)
+        gwf = ModulesWorkflow(working_dir=str(root), defaults=defaults)
+        gwf.waiting = {}
+        gwf.notebooks = {}
 
     built, results = {}, {}
     for key, section in config["modules"].items():
-        section = resolve_refs(dict(section), built)
-        module = load_module(root / section.pop("path"))
+        section = _resolve_section(gwf, target_name(key), section, built)
+        if section is None:  # all of it waits for a table
+            built[key] = (target_name(key), {})
+            results[key] = {}
+            continue
+        folder = root / section.pop("path")
+        if config.get("notebooks"):
+            _warn_old_helpers(key, folder)
+        module = load_module(folder)
         output_dir = section.pop("output_dir", f"steps/{key}")
         run_prefix = section.pop("run_prefix", None)
         targets = module.build(gwf, section, prefix=key, output_dir=output_dir,
                                run_prefix=run_prefix)
         built[key] = (target_name(key), targets)
         results[key] = targets
+    project_notebooks(gwf, config.get("notebooks"), root, built)
     return gwf, results
 
 
@@ -599,8 +1047,8 @@ def workflow_from_yaml(config_path, gwf=None, root=None):
 
 def install_envs(config_path="analyses.yml", root=None):
     """
-    Install, exactly as pixi.lock records them, the tool environments of the
-    modules listed in an analyses.yml. Do this before submitting jobs, so
+    Install, exactly as pixi.lock records them, the tool environments (and
+    those of the notebooks) of the modules listed in an analyses.yml. Do this before submitting jobs, so
     they do not all install the environments at once. Module paths are
     relative to `root`, by default the folder holding the file.
     """
@@ -617,6 +1065,11 @@ def install_envs(config_path="analyses.yml", root=None):
         print(f"installing the tool environment of {manifest.parent}", flush=True)
         subprocess.run([pixi, "install", "--frozen", "-e", "tool",
                         "--manifest-path", str(manifest)], check=True)
+        notebooks = manifest.parent / "notebooks" / "pixi.toml"
+        if notebooks.exists():
+            print(f"installing the notebook environment of {manifest.parent}", flush=True)
+            subprocess.run([pixi, "install", "--locked",
+                            "--manifest-path", str(notebooks)], check=True)
 
 
 if __name__ == "__main__":

@@ -123,6 +123,51 @@ one caveat: a windowed analysis reading a `maf` needs that file to exist when th
 workflow is defined, so run the target that produces it first. VCF analyses have no
 such constraint — see [Windowed analyses](windowing.qmd).
 
+## Notebooks
+
+The workflow runs the module's standard notebooks for every analysis, into
+`steps/<key>/notebooks/<analysis>/` (`notebooks: false` in the module's
+section turns them off). To change or extend them, copy them to the project:
+
+```{.bash filename="Terminal"}
+pixi run copy-notebooks itrails genome   # module and analysis
+```
+
+The copies are the project's own: `notebooks/nb01_itrails_summary.ipynb`
+and so on, with the next free numbers. Edit and commit them like any other
+file. `gwf run` runs all of the project's `notebooks/nb01_*.ipynb`,
+`nb02_*.ipynb`, ... **in place**, in name order, in the project's own
+environment, when their code, their inputs or an earlier notebook changed.
+What they read is in `analyses.yml`, which the copy command fills in:
+
+```yaml
+notebooks:
+  nb01_itrails_summary.ipynb: {like: itrails/genome/nb01_summary}
+  nb02_compare.ipynb:        # your own
+    inputs:
+      results: "@itrails:concat_viterbi/genome:csv"
+    settings: {cutoff: 0.5}  # added to the notebook's `config`
+    resources: {memory: 16g}
+  nb03_figures.ipynb: {}     # needs only the earlier notebooks
+```
+
+- Every `nbNN_*` notebook needs an entry; notebooks named otherwise are not
+  run.
+- Commit edits before `gwf run`, as with any other file. Afterwards, commit
+  the notebooks again with their new outputs; new outputs alone do not keep
+  the workflow from running.
+- If you change a notebook's code while its job waits or runs, the job fails
+  and leaves your file alone. Commit, and run gwf again. In an editor that has
+  the notebook open, reload it after a run.
+- When a cell fails, the notebook up to there is in
+  `steps/notebooks/<name>.failed.ipynb`.
+- A notebook that writes files for later ones writes them in the folder
+  `files` of its first cell, under `steps/`. Untracked files elsewhere in the
+  project keep the workflow from running.
+
+This needs `HELPER_VERSION` 1.3 or later in `_gwfmodule.py`, in the project and all its
+modules: older ones refuse to run while notebooks have uncommitted outputs.
+
 ## Uncommitted changes
 
 Defining the workflow fails if the parent project or the submodule has

@@ -110,8 +110,8 @@ DEFAULT_RESOURCES = {
 _RESOURCES = {
     "type": "object", "additionalProperties": False,
     "description": "gwf options (cores, memory, walltime, ...) per step: "
-                   + ", ".join(STEPS),
-    "properties": {step: gm.RESOURCES_SCHEMA for step in STEPS},
+                   + ", ".join((*STEPS, "notebooks")),
+    "properties": {step: gm.RESOURCES_SCHEMA for step in (*STEPS, "notebooks")},
 }
 
 _STRINGS = {"type": "array", "items": {"type": "string"}}
@@ -134,6 +134,7 @@ SCHEMA = {
                            "whole alignment (genome) or one per window (window)",
         },
         "resources": _RESOURCES,
+        "notebooks": gm.NOTEBOOKS_SCHEMA,
         "analyses": {
             "type": "array", "minItems": 1,
             "items": {
@@ -525,6 +526,7 @@ def build(gwf, config, *, prefix=DEFAULT_PREFIX, output_dir=DEFAULT_OUTPUT_DIR,
     - `viterbi`: `viterbi`, `hidden_states`
     - `posterior`: `posterior`, `hidden_states`
     - `concat_viterbi`, `concat_posterior` (windowed): `csv`
+    - `notebooks`: `notebook`, the module's standard notebooks
 
     Target names are `{prefix}_{step}_{name}`, with `_{window}` appended for
     per-window targets. `config` is the module's section of analyses.yml
@@ -589,6 +591,12 @@ def build(gwf, config, *, prefix=DEFAULT_PREFIX, output_dir=DEFAULT_OUTPUT_DIR,
 
         window_size = analysis.get("window_size", m.config["window_size"])
 
+        def notebooks(windows, best_model, decoded, analysis=analysis):
+            targets["notebooks"] += m.notebooks(analysis, {
+                "nb01_summary.ipynb": {"model": analysis["config"], "windows": windows,
+                                       "best_model": best_model, **decoded},
+            }, memory="4g", walltime="00:30:00")
+
         if not window_size:
             # one optimize and one decode pair on the whole alignment
             optimize = gwf.target_from_template(
@@ -598,12 +606,16 @@ def build(gwf, config, *, prefix=DEFAULT_PREFIX, output_dir=DEFAULT_OUTPUT_DIR,
                                  resources("optimize", analysis)))
             targets["optimize"].append(optimize)
             best_model = optimize.outputs["best_model"]
+            decoded = {}
             for kind, template in (("viterbi", itrails_viterbi),
                                    ("posterior", itrails_posterior)):
-                targets[kind].append(gwf.target_from_template(
+                decode = gwf.target_from_template(
                     m.target_name(kind, name),
                     template(m, best_model, maf, f"{step_dir[kind]}/{name}",
-                             resources(kind, analysis), reference=reference)))
+                             resources(kind, analysis), reference=reference))
+                targets[kind].append(decode)
+                decoded[kind] = decode.outputs[kind]
+            notebooks(None, best_model, decoded)
             continue
 
         # windowed mode
@@ -667,13 +679,18 @@ def build(gwf, config, *, prefix=DEFAULT_PREFIX, output_dir=DEFAULT_OUTPUT_DIR,
                 targets[kind].append(decode)
                 decode_csvs[kind].append(decode.outputs[kind])
 
+        decoded = {}
         for kind in ("viterbi", "posterior"):
-            targets[f"concat_{kind}"].append(gwf.target_from_template(
+            concat = gwf.target_from_template(
                 m.target_name(f"concat_{kind}", name),
                 concat_windows(m, decode_csvs[kind], step_dir["split"],
                                step_dir[kind], f".{kind}.csv",
                                f"{step_dir['concat']}/{name}.{kind}.csv",
-                               resources("concat", analysis))))
+                               resources("concat", analysis)))
+            targets[f"concat_{kind}"].append(concat)
+            decoded[kind] = concat.outputs["csv"]
+        notebooks(split.outputs["manifest"],
+                  best_model if fit == "window" else optimize.outputs["best_model"], decoded)
 
     return dict(targets)
 
@@ -723,7 +740,8 @@ def itrails_workflow(gwf=None, analyses=None, output_dir=DEFAULT_OUTPUT_DIR,
         if own:
             analysis["resources"] = {**analysis.get("resources", {}), **own}
         converted.append(analysis)
-    config = {"window_size": window_size, "fit": fit, "analyses": converted}
+    config = {"window_size": window_size, "fit": fit, "analyses": converted,
+              "notebooks": False}
     if resources:
         config["resources"] = resources
     targets = build(gwf, config, prefix=DEFAULT_PREFIX, output_dir=output_dir,
