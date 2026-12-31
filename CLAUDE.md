@@ -34,7 +34,8 @@ gwf project that lists it in its own `analyses.yml`.
   when SCHEMA or the outputs change.
 - Docs: a Quarto book at the root (`_quarto.yml`, `index.qmd`, `docs/`). Keep
   `docs/configuration.qmd` and `docs/outputs.qmd` in step with `SCHEMA` and
-  the targets.
+  the targets. `pixi run docs` draws the front page's graph from the example
+  (tools/gwf2dot.py).
 
 ## Rules (they keep results reproducible)
 

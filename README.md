@@ -11,7 +11,7 @@ For each analysis the workflow chains three targets, each writing to its own sub
 
 The repository works both **standalone** and as a **git submodule** component of a larger gwf project. iTRAILS itself runs in an isolated pixi environment defined in `pixi.toml` (it pins numpy/scipy/numba), so nothing needs to be installed beyond pixi.
 
-📖 **Documentation:** [munch-group.github.io/itrails](https://munch-group.github.io/itrails/) — rendered from the `docs/` pages with Quarto and published on every push to `main`. Build it locally with `pixi run quarto render`.
+📖 **Documentation:** [munch-group.github.io/itrails](https://munch-group.github.io/itrails/) — rendered from the `docs/` pages with Quarto and published on every push to `main`. Build it locally with `pixi run docs`.
 
 ## Standalone use
 
@@ -27,7 +27,7 @@ pixi run gwf status
 
 Any `gwf` command refuses to define the workflow while the repository has uncommitted changes, so that every result can be traced to a commit; set `GWF_ALLOW_DIRTY=1` while trying things out. To test locally, start a worker pool in a second terminal with `pixi run gwf -b local workers` and use `gwf -b local run`.
 
-Outputs land in `steps/itrails/{name}/`, one subfolder per step (`alignment/`, `split/`, `optimize/`, `viterbi/`, `posterior/`, `concat/`). `steps/itrails/config.yml` and `provenance.json` record the configuration used, the commit and the hash of `pixi.lock`. Once results exist, `pixi run docs` executes `notebooks/example.ipynb`, which gives a first look at them.
+Outputs land in `steps/itrails/{name}/`, one subfolder per step (`alignment/`, `split/`, `optimize/`, `viterbi/`, `posterior/`, `concat/`). `steps/itrails/config.yml` and `provenance.json` record the configuration used, the commit and the hash of `pixi.lock`. Once results exist, `pixi run notebooks` executes `notebooks/example.ipynb`, which gives a first look at them.
 
 Checks:
 
@@ -75,7 +75,7 @@ Parent projects written for earlier versions can still call `itrails_workflow(gw
 pixi run test
 pixi run smoke
 pixi run lint            # and `pixi run format`
-pixi run docs            # render the documentation site into docs/_build
+pixi run docs            # render the documentation site into _book
 pixi run commit          # commit staged changes with a message written by Claude
 pixi run release-check   # the checks before a release
 pixi run release minor   # checks, then commits the new version; push main and CI releases it

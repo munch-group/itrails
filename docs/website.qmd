@@ -1,8 +1,7 @@
 # The documentation website
 
 These pages are a [Quarto](https://quarto.org) *book* project rendered from the
-repository and published to the `gh-pages` branch, from where GitHub Pages serves
-them at
+repository and published with GitHub Pages at
 [munch-group.github.io/itrails](https://munch-group.github.io/itrails/). Everything
 that controls the site lives in the repository, so the documentation is edited,
 reviewed and versioned like the code it describes.
@@ -17,6 +16,7 @@ reviewed and versioned like the code it describes.
 | `notebooks/*.ipynb` | result notebooks, included as chapters |
 | `custom.scss` | theme overrides on top of the default Bootstrap theme |
 | `references.bib` | bibliography |
+| `docs/_workflow.qmd` | the front page's graph of the workflow, made by `pixi run graph` — generated, not tracked by Git |
 | `_book/` | rendered output — generated, not tracked by Git |
 | `_freeze/` | cached results of executed documents |
 
@@ -49,11 +49,12 @@ never appears. Add the file to `_quarto.yml` in the same commit.
 ## Render locally
 
 ```{.bash filename="Terminal"}
-pixi run quarto render          # build the whole site into _book/
+pixi run docs                   # draw the workflow's graph and build the site into _book/
 pixi run quarto preview         # rebuild and reload in a browser while editing
 ```
 
-`quarto preview` is the one to use while writing: it watches the files and refreshes
+Run `pixi run docs` (or `pixi run graph`) once first: the front page includes the graph
+it makes. `quarto preview` is the one to use while writing: it watches the files and refreshes
 the page on save. To work on a single page without rebuilding everything, pass it:
 
 ```{.bash filename="Terminal"}
@@ -71,7 +72,7 @@ keeps rendering fast and, more importantly, keeps the site buildable on a machin
 that has neither the cluster nor the data.
 
 `notebooks/example.ipynb` is not ordinary Markdown: it is executed by
-`pixi run docs` (`scripts/docs-run-notebooks.sh`) after the workflow has produced
+`pixi run notebooks` (`scripts/docs-run-notebooks.sh`) after the workflow has produced
 the results it reads, not by Quarto. Quarto renders whatever outputs the notebook
 carries. If the notebook is committed with its outputs cleared, the page shows the
 code without figures, which is the expected state for a fresh clone that has not
@@ -80,33 +81,17 @@ run the pipeline.
 ## Publishing
 
 `.github/workflows/quarto-publish.yml` renders and publishes on every push to `main`:
-
-```yaml
-on:
-  push:
-    branches:
-      - main
-
-permissions:
-    contents: write
-    pages: write
-```
-
-The job checks out the repository, sets up Python and Quarto, installs Jupyter,
-renders the project to HTML, and hands the result to the `quarto-actions/publish`
-action with `target: gh-pages`. The action pushes the rendered site to the `gh-pages` branch
-using the `GITHUB_TOKEN` that Actions provides automatically — there is no secret to
-configure.
+it installs the pixi environment recorded in `pixi.lock`, runs `pixi run docs`, and
+deploys `_book/` to GitHub Pages as a workflow artifact. There is no `gh-pages`
+branch and no secret to configure.
 
 For the site to appear, the repository needs **Settings → Pages → Source** set to
-*Deploy from a branch*, with the branch `gh-pages` and folder `/ (root)`. That is a
-one-time setting per repository.
+*GitHub Actions*. That is a one-time setting per repository.
 
 ::: { .callout-tip }
 
 Publishing from CI means `_book/` never needs to be committed, and it is in
-`.gitignore` for that reason. If you ever want to publish by hand instead,
-`quarto publish gh-pages` does the same thing from a local checkout.
+`.gitignore` for that reason.
 
 :::
 
@@ -115,7 +100,7 @@ Publishing from CI means `_book/` never needs to be committed, and it is in
 1. Write `docs/my-page.qmd`, starting with a level-one heading — the heading becomes
    the chapter title in the sidebar.
 2. List it under the appropriate part in `_quarto.yml`.
-3. Check it with `pixi run quarto render` before pushing; the GitHub Action runs the
+3. Check it with `pixi run docs` before pushing; the GitHub Action runs the
    same command, so a render that fails locally fails there too.
 
 Useful conventions used throughout these pages: callout blocks

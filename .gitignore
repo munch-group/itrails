@@ -70,6 +70,8 @@ instance/
 
 # Sphinx documentation
 docs/_build/
+# made by `pixi run graph`, which `pixi run docs` runs
+docs/_workflow.qmd
 
 # PyBuilder
 target/

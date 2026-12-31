@@ -1,4 +1,4 @@
-# Preface { .unnumbered }
+# itrails {.unnumbered}
 
 These pages document the **iTRAILS workflow component**: a [GWF](https://gwf.app/)
 pipeline that fits the TRAILS coalescent hidden Markov model
@@ -11,7 +11,7 @@ it as a Git submodule. The pages are generated from the
 with GitHub Pages; see [The documentation website](docs/website.qmd) for how that
 works.
 
-## What the pipeline does
+## The workflow
 
 Given three ingroup species **A**, **B**, **C** with topology ((A,B),C) and an
 outgroup, iTRAILS estimates ancestral population sizes and speciation times from the
@@ -42,16 +42,25 @@ to tell apart. Windowing and the VCF front end are both optional: the smallest
 possible analysis is a MAF file plus a configuration file, which gives one model fit
 and one decode of each kind.
 
+The graph below is the example in `analyses.yml`: one analysis in windows and one
+of the whole alignment. Each box is a step, with its number of jobs when there are
+several, and each arrow goes from a step to one that uses its results. The example
+starts from a MAF, so the `vcf2maf` step that makes `alignment/` is not in it.
+`pixi run graph` draws your own workflow.
+
+{{< include docs/_workflow.qmd >}}
+
 ## Where to start
 
-| If you want to … | Read |
+| To | Read |
 |:---|:---|
-| run the shipped example and see output | [Getting started](docs/getting-started.qmd) |
+| run the example | [Getting started](docs/getting-started.qmd) |
 | use your own alignment or variant calls | [Input data](docs/input.qmd) |
-| know what every setting does | [Configuration](docs/configuration.qmd) |
+| know what each setting does | [Configuration](docs/configuration.qmd) |
 | analyze a whole genome in parallel | [Windowed analyses](docs/windowing.qmd) |
-| find and read the result files | [Output files](docs/outputs.qmd) |
-| plug the pipeline into a larger project | [Use as a submodule](docs/submodule.qmd) |
+| find and read the results | [Output files](docs/outputs.qmd) |
+| use it in a larger project | [Use as a submodule](docs/submodule.qmd) |
+| know what makes results reproducible | [Reproducibility](docs/reproducibility.qmd) |
 
 ## Repository layout
 

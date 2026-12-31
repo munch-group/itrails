@@ -195,6 +195,12 @@ is kept as `poplabels_sex`). Other notebooks find the path in
 `inputs["sample_table"]`. A target may make the file. When it changes, the
 notebooks run again, but not the analyses.
 
+### The workflow's graph
+
+`python tools/gwf2dot.py --output workflow.dot` draws the whole workflow, with
+a frame around each module; in a project made from munch-group-project,
+`pixi run graph` does it and the front page of its site shows it.
+
 ## Uncommitted changes
 
 Defining the workflow fails if the parent project or the submodule has
